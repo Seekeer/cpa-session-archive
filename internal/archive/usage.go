@@ -240,17 +240,36 @@ func (g UsageGroupBy) Columns() []string {
 	return []string{"provider", "auth_index"}
 }
 
+// HasClientKey reports whether the grouping includes the inbound API key.
+func (g UsageGroupBy) HasClientKey() bool {
+	return g == UsageGroupClientKey || g == UsageGroupAccountClient
+}
+
+// ReportColumns lists the output columns after hour_utc. Groupings with the
+// client key add its alias and principal, which LabelUsageClientKeys resolves
+// from the archive's credential mappings after the usage query.
+func (g UsageGroupBy) ReportColumns() []string {
+	columns := g.Columns()
+	if g.HasClientKey() {
+		columns = append(columns, "client_key_alias", "principal_id")
+	}
+	return columns
+}
+
 // UsageHour is one report row. Dimensions outside the requested grouping are
 // nil and omitted from JSON; an empty string is a real value (for example an
-// event recorded before client key attribution).
+// event recorded before client key attribution). ClientKeyAlias and
+// PrincipalID accompany ClientKeyID and are empty for unmapped keys.
 type UsageHour struct {
-	Hour         time.Time `json:"hour_utc"`
-	Provider     *string   `json:"provider,omitempty"`
-	AuthIndex    *string   `json:"auth_index,omitempty"`
-	ClientKeyID  *string   `json:"client_key_id,omitempty"`
-	Attempts     int64     `json:"attempts"`
-	Failed       int64     `json:"failed_attempts"`
-	WithoutUsage int64     `json:"attempts_without_usage"`
+	Hour           time.Time `json:"hour_utc"`
+	Provider       *string   `json:"provider,omitempty"`
+	AuthIndex      *string   `json:"auth_index,omitempty"`
+	ClientKeyID    *string   `json:"client_key_id,omitempty"`
+	ClientKeyAlias *string   `json:"client_key_alias,omitempty"`
+	PrincipalID    *string   `json:"principal_id,omitempty"`
+	Attempts       int64     `json:"attempts"`
+	Failed         int64     `json:"failed_attempts"`
+	WithoutUsage   int64     `json:"attempts_without_usage"`
 	UsageTokens
 }
 
@@ -264,6 +283,10 @@ func (h UsageHour) Dimension(column string) string {
 		value = h.AuthIndex
 	case "client_key_id":
 		value = h.ClientKeyID
+	case "client_key_alias":
+		value = h.ClientKeyAlias
+	case "principal_id":
+		value = h.PrincipalID
 	}
 	if value == nil {
 		return ""
@@ -323,4 +346,37 @@ func (s *UsageStore) Hourly(ctx context.Context, q UsageQuery) ([]UsageHour, err
 		hours = append(hours, row)
 	}
 	return hours, rows.Err()
+}
+
+// LabelUsageClientKeys sets the alias and principal of every row that has the
+// client key dimension, from credential mappings such as those returned by
+// Store.CredentialPrincipals. A mapping may name a key by its plain SHA-256 hex
+// digest or as "sha256:<hex>". A mapping without an alias takes the alias of
+// the most recently updated mapping of the same principal that has one, so a
+// rotated key keeps its name. Unmapped keys get empty values. Mappings are
+// expected in CredentialPrincipals order (principal, then update time).
+func LabelUsageClientKeys(rows []UsageHour, mappings []CredentialPrincipal) {
+	byKey := map[string]CredentialPrincipal{}
+	principalAlias := map[string]string{}
+	for _, mapping := range mappings {
+		mapping.Alias = strings.TrimSpace(mapping.Alias)
+		key := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(mapping.CredentialHash)), "sha256:")
+		if ValidClientKeyID(key) {
+			byKey[key] = mapping
+		}
+		if mapping.Alias != "" && mapping.PrincipalID != "" {
+			principalAlias[mapping.PrincipalID] = mapping.Alias
+		}
+	}
+	for i := range rows {
+		if rows[i].ClientKeyID == nil {
+			continue
+		}
+		mapping := byKey[*rows[i].ClientKeyID]
+		alias, principal := mapping.Alias, mapping.PrincipalID
+		if alias == "" && principal != "" {
+			alias = principalAlias[principal]
+		}
+		rows[i].ClientKeyAlias, rows[i].PrincipalID = &alias, &principal
+	}
 }

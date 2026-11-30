@@ -169,6 +169,25 @@ The collector adds the column to an existing `usage.sqlite` on startup and
 keeps all earlier events. Upgrade the collector before the plugin: an older
 collector accepts events from the new plugin but drops their key ID.
 
+With `client_key` and `account_client`, each row also carries
+`client_key_alias` and `principal_id` (JSON fields and CSV columns after
+`client_key_id`). They come from the archive's identity mappings, so a key gets
+a name once you map its ID; unmapped keys keep both values empty. A mapping
+without an alias takes the alias of another key of the same principal, so a
+rotated key keeps its name. The default `account` report is unchanged. To name
+a key, map its ID (plain hex or `sha256:<hex>`) to a principal of your choice
+through the management API:
+
+~~~bash
+curl -X PUT -H "Authorization: Bearer $MANAGEMENT_KEY"   "$CPA/v0/management/plugins/cpa-session-archive/identity-mappings"   -d '{"mappings":[{"credential_hash":"<client_key_id>","principal_id":"billing","alias":"Billing bot"}]}'
+~~~
+
+`principal_id` is required; any stable name works. The same mapping also
+attributes the key's archived sessions to that principal (see below). The
+session archive page shows the alias in the API key column of the hourly
+breakdown, falls back to the CPA key alias, and otherwise shows the first 12
+characters of the ID.
+
 ## Stable caller identity and key rotation
 
 New CPA key-permission builds attach both a stable `principal_id` and the

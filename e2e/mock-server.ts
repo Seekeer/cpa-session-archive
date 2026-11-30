@@ -158,6 +158,28 @@ const server = http.createServer((request, response) => {
     });
   }
   const prefix = "/v0/management/plugins/cpa-session-archive";
+  if (url.pathname === prefix + "/usage/hourly") {
+    if (request.headers.authorization !== "Bearer mock-management-key") {
+      response.writeHead(401);
+      return response.end();
+    }
+    if (url.searchParams.get("hours") !== "24") {
+      response.writeHead(400);
+      return response.end();
+    }
+    return json(response, [
+      {
+        hour_utc: "2026-11-30T09:00:00Z", provider: "codex", auth_index: "test-account-1",
+        total_tokens: 1200, input_tokens: 1000, output_tokens: 200,
+        cached_tokens: 600, reasoning_tokens: 80, attempts_without_usage: 0,
+      },
+      {
+        hour_utc: "2026-11-30T10:00:00Z", provider: "codex", auth_index: "test-account-2",
+        total_tokens: 2300, input_tokens: 2000, output_tokens: 300,
+        cached_tokens: 1000, reasoning_tokens: 100, attempts_without_usage: 2,
+      },
+    ]);
+  }
   if (url.pathname === prefix + "/stats") {
     return json(response, {
       compressed_bytes: 987654321,

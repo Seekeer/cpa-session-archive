@@ -403,6 +403,46 @@
         flex: 1;
         min-width: 170px;
       }
+      .usage-panel {
+        margin-bottom: 18px;
+      }
+      .usage-panel .section-head {
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 0 0 10px;
+      }
+      .usage-totals {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+        gap: 10px;
+        margin: 14px 0;
+      }
+      .usage-totals dd {
+        margin: 4px 0 0;
+        font-size: 20px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .usage-details summary {
+        cursor: pointer;
+      }
+      .usage-details .table-wrap {
+        max-height: 48vh;
+        margin-top: 10px;
+      }
+      .usage-details td {
+        white-space: nowrap;
+      }
+      .usage-details thead th {
+        position: sticky;
+        top: 0;
+        background: #f5f6f8;
+      }
+      .usage-details td:nth-child(n + 4),
+      .usage-details th:nth-child(n + 4) {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
       .sessions-panel {
         padding: 0;
         overflow: hidden;
@@ -421,7 +461,7 @@
       .table-wrap {
         overflow: auto;
       }
-      tbody tr {
+      .sessions-panel tbody tr {
         cursor: pointer;
       }
       .conversation-title {
@@ -769,6 +809,73 @@
           <p class="muted" data-i18n="subtitle"></p>
         </header>
         <div id="cards" class="cards"></div>
+        <section
+          id="usagePanel"
+          class="panel usage-panel"
+          aria-labelledby="usageTitle"
+          hidden
+        >
+          <div class="section-head">
+            <h2 id="usageTitle" data-i18n="usageTitle"></h2>
+            <button
+              id="usageRefresh"
+              data-i18n="usageRefresh"
+              onclick="loadTokenUsage()"
+            ></button>
+          </div>
+          <p class="muted" data-i18n="usageScope"></p>
+          <div role="status">
+            <p id="usageLoading" class="muted" data-i18n="usageLoading" hidden></p>
+            <p id="usageEmpty" class="muted" data-i18n="usageEmpty" hidden></p>
+            <p id="usageError" class="error" data-i18n="usageError" hidden></p>
+          </div>
+          <div id="usageReport" hidden>
+            <dl class="usage-totals">
+              <div>
+                <dt data-i18n="usageTotal"></dt>
+                <dd data-usage-total="total_tokens"></dd>
+              </div>
+              <div>
+                <dt data-i18n="usageInput"></dt>
+                <dd data-usage-total="input_tokens"></dd>
+              </div>
+              <div>
+                <dt data-i18n="usageOutput"></dt>
+                <dd data-usage-total="output_tokens"></dd>
+              </div>
+              <div>
+                <dt data-i18n="usageCached"></dt>
+                <dd data-usage-total="cached_tokens"></dd>
+              </div>
+              <div>
+                <dt data-i18n="usageReasoning"></dt>
+                <dd data-usage-total="reasoning_tokens"></dd>
+              </div>
+            </dl>
+            <details class="usage-details">
+              <summary data-i18n="usageByHour"></summary>
+              <p class="muted" data-i18n="usageExplanation"></p>
+              <div class="table-wrap">
+                <table aria-labelledby="usageTitle">
+                  <thead>
+                    <tr>
+                      <th scope="col" data-i18n="usageHour"></th>
+                      <th scope="col" data-i18n="usageProvider"></th>
+                      <th scope="col" data-i18n="usageAccount"></th>
+                      <th scope="col" data-i18n="usageTotal"></th>
+                      <th scope="col" data-i18n="usageInput"></th>
+                      <th scope="col" data-i18n="usageOutput"></th>
+                      <th scope="col" data-i18n="usageCached"></th>
+                      <th scope="col" data-i18n="usageReasoning"></th>
+                      <th scope="col" data-i18n="usageWithoutData"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="usageRows"></tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+        </section>
         <section class="panel sessions-panel">
           <div class="section-head">
             <h2 data-i18n="sessionsTitle"></h2>
@@ -975,6 +1082,23 @@
           jumpToPage: "跳到",
           pageInfo: "第 {page} / {pages} 页 · 共 {total} 条",
           sessionsTitle: "归档会话",
+          usageTitle: "Token 用量",
+          usageRefresh: "刷新",
+          usageScope: "所有代理 · 最近 24 个小时（UTC，含当前小时）",
+          usageLoading: "正在加载 Token 用量…",
+          usageEmpty: "此时段没有用量记录。",
+          usageError: "无法加载 Token 用量。请刷新重试。",
+          usageTotal: "总计",
+          usageInput: "输入",
+          usageOutput: "输出",
+          usageCached: "缓存",
+          usageReasoning: "推理",
+          usageByHour: "按小时和账号查看",
+          usageExplanation: "缓存和推理 Token 可能已计入其他列。",
+          usageHour: "小时（UTC）",
+          usageProvider: "提供方",
+          usageAccount: "账号（auth_index）",
+          usageWithoutData: "无用量数据的尝试",
           untitled: "未命名会话",
           storageUsed: "实际存储占用",
           connectTitle: "连接 CPA 管理 API",
@@ -1114,6 +1238,23 @@
           jumpToPage: "Go to",
           pageInfo: "Page {page} / {pages} · {total} records",
           sessionsTitle: "Archived sessions",
+          usageTitle: "Token usage",
+          usageRefresh: "Refresh",
+          usageScope: "All proxies · Last 24 hourly intervals (UTC, including the current hour)",
+          usageLoading: "Loading token usage…",
+          usageEmpty: "No usage records for this period.",
+          usageError: "Could not load token usage. Refresh to retry.",
+          usageTotal: "Total",
+          usageInput: "Input",
+          usageOutput: "Output",
+          usageCached: "Cached",
+          usageReasoning: "Reasoning",
+          usageByHour: "Breakdown by hour and account",
+          usageExplanation: "Cached and reasoning tokens may already be counted in other columns.",
+          usageHour: "Hour (UTC)",
+          usageProvider: "Provider",
+          usageAccount: "Account (auth_index)",
+          usageWithoutData: "Attempts without token data",
           untitled: "Untitled session",
           storageUsed: "Storage used",
           connectTitle: "Connect to the CPA management API",
@@ -1209,6 +1350,25 @@
           contentTruncated:
             "This item is long. Open the raw payload or tool detail to see the complete content.",
         },
+        ru: {
+          usageTitle: "Расход токенов",
+          usageRefresh: "Обновить",
+          usageScope: "Все прокси · Последние 24 часа по UTC, включая текущий час",
+          usageLoading: "Загружается расход токенов…",
+          usageEmpty: "За этот период записей о расходе нет.",
+          usageError: "Не удалось загрузить расход токенов. Нажмите «Обновить».",
+          usageTotal: "Всего",
+          usageInput: "Входные",
+          usageOutput: "Выходные",
+          usageCached: "Кешированные",
+          usageReasoning: "Токены рассуждения",
+          usageByHour: "По часам и аккаунтам",
+          usageExplanation: "Кешированные токены и токены рассуждения могут уже входить в другие столбцы.",
+          usageHour: "Час (UTC)",
+          usageProvider: "Провайдер",
+          usageAccount: "Аккаунт (auth_index)",
+          usageWithoutData: "Попытки без данных о токенах",
+        },
       };
       function languageHint() {
         try {
@@ -1217,7 +1377,7 @@
         } catch (ignore) {}
         return document.documentElement.lang || navigator.language;
       }
-      var locale = /^zh/i.test(languageHint()) ? "zh" : "en";
+      var locale = "en";
       function t(key, values) {
         var text =
           (messages[locale] && messages[locale][key]) ||
@@ -1229,7 +1389,8 @@
         return text;
       }
       function applyI18n() {
-        locale = /^zh/i.test(languageHint()) ? "zh" : "en";
+        var language = languageHint();
+        locale = /^zh/i.test(language) ? "zh" : /^ru/i.test(language) ? "ru" : "en";
         document.title = t("title");
         document.querySelectorAll("[data-i18n]").forEach(function (node) {
           node.textContent = t(node.dataset.i18n);
@@ -1661,11 +1822,69 @@
           renderFilters();
           await loadSessions();
           await route();
+          document.getElementById("usagePanel").hidden = false;
+          loadTokenUsage();
         } catch (e) {
           document.getElementById("login").style.display = "grid";
           document.getElementById("loginError").textContent = t("loginFailed", {
             status: e && e.message ? e.message : "unknown",
           });
+        }
+      }
+      async function loadTokenUsage() {
+        var refresh = document.getElementById("usageRefresh"),
+          loading = document.getElementById("usageLoading"),
+          empty = document.getElementById("usageEmpty"),
+          error = document.getElementById("usageError"),
+          report = document.getElementById("usageReport");
+        refresh.disabled = true;
+        loading.hidden = false;
+        empty.hidden = error.hidden = report.hidden = true;
+        try {
+          var rows = await api("/usage/hourly?hours=24");
+          if (!Array.isArray(rows)) throw Error("Invalid hourly usage report");
+          if (!rows.length) {
+            empty.hidden = false;
+            return;
+          }
+          var number = new Intl.NumberFormat(),
+            totals = document.querySelectorAll("[data-usage-total]"),
+            fields = Array.from(totals, function (node) {
+              return node.dataset.usageTotal;
+            }),
+            sums = fields.map(function () {
+              return 0;
+            }),
+            body = document.createDocumentFragment();
+          rows.sort(function (a, b) {
+            return b.hour_utc.localeCompare(a.hour_utc);
+          });
+          rows.forEach(function (row) {
+            var tr = document.createElement("tr"),
+              values = fields.map(function (field, index) {
+                sums[index] += row[field];
+                return number.format(row[field]);
+              });
+            var cells = [
+              row.hour_utc.slice(0, 16).replace("T", " "),
+              row.provider,
+              row.auth_index || "—",
+            ].concat(values, number.format(row.attempts_without_usage));
+            cells.forEach(function (value) {
+              tr.insertCell().textContent = value;
+            });
+            body.append(tr);
+          });
+          totals.forEach(function (node, index) {
+            node.textContent = number.format(sums[index]);
+          });
+          document.getElementById("usageRows").replaceChildren(body);
+          report.hidden = false;
+        } catch (e) {
+          error.hidden = false;
+        } finally {
+          refresh.disabled = false;
+          loading.hidden = true;
         }
       }
       function facetGroup(n) {

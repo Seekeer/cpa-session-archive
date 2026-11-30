@@ -26,14 +26,15 @@ type UsageTokens struct {
 	Total         int64 `json:"total_tokens"`
 }
 
+// UsageRecord is one provider execution attempt. ClientKeyID is the SHA-256
+// hex digest of the inbound CLIProxyAPI API key; it is empty for events
+// captured before client key attribution existed and for requests that CPA
+// did not authenticate with a key.
 type UsageRecord struct {
 	RequestID   string    `json:"request_id"`
 	Provider    string    `json:"provider"`
 	AuthIndex   string    `json:"auth_index"`
 	Model       string    `json:"model"`
-	// ClientKeyID is the SHA-256 hex digest of the inbound CLIProxyAPI API key.
-	// It is empty for events captured before client key attribution existed
-	// and for requests that CPA did not authenticate with a key.
 	ClientKeyID string    `json:"client_key_id,omitempty"`
 	RequestedAt time.Time `json:"requested_at"`
 	Failed      bool      `json:"failed"`

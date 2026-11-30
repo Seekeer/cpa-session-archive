@@ -42,6 +42,7 @@ type Plugin struct {
 	mu            sync.Mutex
 	active        map[string]*state
 	delivery      *delivery
+	usageDelivery *delivery
 	stopped       bool
 	client        *http.Client
 	endpoint      string
@@ -115,6 +116,12 @@ func (p *Plugin) Handle(method string, raw []byte) ([]byte, error) {
 		}
 		p.captureChunk(r)
 		return ok(map[string]any{})
+	case "usage.handle":
+		if err := p.captureUsage(raw); err != nil {
+			log.Printf("archive usage capture failed: %v", err)
+			return nil, err
+		}
+		return ok(map[string]any{})
 	case "request.complete":
 		var r completion
 		if json.Unmarshal(raw, &r) != nil {
@@ -177,17 +184,26 @@ func (p *Plugin) configure(raw []byte) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("open archive spool: %w", err)
 		}
+		usageEndpoint := endpoint + "/usage"
+		usagePath := path + ".usage"
+		usageSpool, err := openSpool(usagePath, usageEndpoint, min(c.SpoolMaxBytes, maxUsageSpoolBytes))
+		if err != nil {
+			_ = spool.db.Close()
+			return nil, fmt.Errorf("open usage spool: %w", err)
+		}
 		p.delivery = startDelivery(spool, path, endpoint, p.client.Transport, timeout)
+		p.usageDelivery = startDelivery(usageSpool, usagePath, usageEndpoint, p.client.Transport, timeout)
 	} else if p.delivery.path != path || p.endpoint != endpoint || p.delivery.spool.maxBytes != c.SpoolMaxBytes {
 		return nil, errors.New("changing endpoint or spool settings requires restarting the archive plugin")
 	} else {
 		p.delivery.timeout.Store(int64(timeout))
+		p.usageDelivery.timeout.Store(int64(timeout))
 	}
 	p.endpoint = endpoint
 	p.client = &http.Client{Timeout: timeout, Transport: p.client.Transport}
 	p.max = c.MaxBodyBytes
 	p.storeUpstream = c.StoreUpstreamRequest
-	reg := map[string]any{"schema_version": 2, "metadata": map[string]any{"Name": "cpa-session-archive", "Version": Version, "Author": "OneTwo", "GitHubRepository": "https://github.com/linonetwo/cpa-session-archive", "ConfigFields": []any{}}, "capabilities": map[string]any{"request_interceptor": true, "request_lifecycle_plugin": true, "response_interceptor": true, "response_stream_interceptor": true, "management_api": true}}
+	reg := map[string]any{"schema_version": 2, "metadata": map[string]any{"Name": "cpa-session-archive", "Version": Version, "Author": "OneTwo", "GitHubRepository": "https://github.com/linonetwo/cpa-session-archive", "ConfigFields": []any{}}, "capabilities": map[string]any{"request_interceptor": true, "request_lifecycle_plugin": true, "response_interceptor": true, "response_stream_interceptor": true, "usage_plugin": true, "management_api": true}}
 	return ok(reg)
 }
 func (p *Plugin) captureRequest(r intercept, afterAuth bool) {
@@ -322,7 +338,7 @@ func (p *Plugin) complete(r completion) error {
 	if delivery == nil {
 		return errors.New("archive delivery has not been configured")
 	}
-	return delivery.enqueue(s.Record)
+	return delivery.enqueue(s.RequestID, s.Record)
 }
 
 func extractResponsePreview(body []byte) string {
@@ -430,9 +446,13 @@ func (p *Plugin) Shutdown() {
 	p.mu.Lock()
 	p.stopped = true
 	delivery := p.delivery
+	usageDelivery := p.usageDelivery
 	p.mu.Unlock()
 	if delivery != nil {
 		delivery.close()
+	}
+	if usageDelivery != nil {
+		usageDelivery.close()
 	}
 }
 func limit(b []byte, n int, t *bool) []byte {

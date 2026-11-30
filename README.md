@@ -98,6 +98,8 @@ Endpoints:
 - GET /healthz
 - GET /readyz
 - POST /ingest (HTTP 204 and commit header after a durable insert or duplicate delivery)
+- POST /ingest/usage (same commit protocol, for provider usage events)
+- GET /v1/usage/hourly?hours=24
 - GET /v1/stats
 - GET /v1/facets
 - GET /v1/identity-mappings
@@ -114,6 +116,35 @@ Endpoints:
 - GET /v1/export-tickets?scope=session|all&format=archive|sft&session_id={session-id} (management proxy only)
 - GET /archive-api/v1/exports/{ticket}
 - POST /v1/maintenance/gc
+
+### Hourly token usage
+
+Use the existing CLIProxyAPI management key with
+`GET /v0/management/plugins/cpa-session-archive/usage/hourly?hours=24`.
+Add `auth_index=<index>` to select one upstream credential, `model=<name>` for one
+model, `instance=<id>` to select one proxy, or `format=csv` to export the report.
+Use `end=2026-11-30T15:00:00Z` for a historical reporting window ending at that
+hour (exclusive). Match the index to the provider account in CLIProxyAPI Auth
+Files. An empty index means CPA did not provide a usable credential index.
+
+Token events go to `ARCHIVE_USAGE_DB` (defaults to `usage.sqlite` beside the
+archive). Collectors on the same host can share this SQLite file on a local
+filesystem. For a shared report, set a distinct `ARCHIVE_USAGE_INSTANCE` per
+collector and confirm that the same provider and credential index identify
+the same account across instances.
+
+The plugin writes usage events to a separate disk outbox at `<spool_path>.usage`
+(up to 64 MiB or the configured archive limit if lower) and deduplicates
+delivery by execution ID. Older plugin versions open only the session outbox.
+Reports group provider-reported values by
+UTC hour at execution start, provider, and credential. Each execution attempt
+contributes once, so failovers can produce multiple attempts for one client
+request. Cached, reasoning, and total tokens are reported independently to
+avoid summing overlapping counters. A separate count records attempts without
+nonzero usage. Collection starts when the updated plugin loads.
+
+Upgrade the collector image before reloading the native plugin. A collector
+without the new ingest endpoint cannot acknowledge the new event type.
 
 ## Stable caller identity and key rotation
 

@@ -41,22 +41,22 @@ func startDelivery(spool *spool, path, endpoint string, transport http.RoundTrip
 	return d
 }
 
-func (d *delivery) enqueue(record Record) error {
+func (d *delivery) enqueue(id string, payload any) error {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	if d.closed {
 		return errors.New("archive delivery is closed")
 	}
-	body, err := json.Marshal(record)
+	body, err := json.Marshal(payload)
 	if err == nil {
 		if len(body) > MaxIngestBytes {
 			err = errors.New("record exceeds the collector ingest limit")
 		} else {
-			err = d.spool.append(d.endpoint, record.RequestID, body)
+			err = d.spool.append(d.endpoint, id, body)
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("persist archive request %s: %w", record.RequestID, err)
+		return fmt.Errorf("persist archive record %s: %w", id, err)
 	}
 	select {
 	case d.wake <- struct{}{}:

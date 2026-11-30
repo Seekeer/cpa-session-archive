@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 
 type server struct {
 	s                   *archive.Store
+	usage               *archive.UsageStore
 	ingestMu            sync.Mutex
 	startupReady        <-chan struct{}
 	ticketMu            sync.Mutex
@@ -57,6 +59,10 @@ func main() {
 	dbPath := env("ARCHIVE_DB", "/data/archive.sqlite")
 	storeUpstream := env("STORE_UPSTREAM_REQUEST", "false") == "true"
 	st, e := archive.OpenStore(dbPath, storeUpstream)
+	if e != nil {
+		log.Fatal(e)
+	}
+	usage, e := archive.OpenUsageStore(env("ARCHIVE_USAGE_DB", filepath.Join(filepath.Dir(dbPath), "usage.sqlite")), env("ARCHIVE_USAGE_INSTANCE", "local"))
 	if e != nil {
 		log.Fatal(e)
 	}
@@ -124,7 +130,7 @@ func main() {
 			return nil
 		}
 	}
-	s := &server{s: st, startupReady: startStartupTasks(
+	s := &server{s: st, usage: usage, startupReady: startStartupTasks(
 		startupTask{name: "repair chain", run: repairChain},
 		startupTask{name: "turn projection", run: turnProjection},
 		startupTask{name: "turn facet projection", run: turnFacets},
@@ -133,6 +139,8 @@ func main() {
 	http.HandleFunc("/healthz", s.health)
 	http.HandleFunc("/readyz", s.ready)
 	http.HandleFunc("/ingest", s.ingest)
+	http.HandleFunc("/ingest/usage", s.ingestUsage)
+	http.HandleFunc("/v1/usage/hourly", s.hourlyUsage)
 	http.HandleFunc("/v1/stats", s.stats)
 	http.HandleFunc("/v1/facets", s.facets)
 	http.HandleFunc("/v1/identity-mappings", s.identityMappings)

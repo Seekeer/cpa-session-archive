@@ -441,8 +441,8 @@
         top: 0;
         background: #f5f6f8;
       }
-      .usage-details td:nth-child(n + 4),
-      .usage-details th:nth-child(n + 4) {
+      .usage-details td:nth-child(n + 5),
+      .usage-details th:nth-child(n + 5) {
         text-align: right;
         font-variant-numeric: tabular-nums;
       }
@@ -866,6 +866,7 @@
                       <th scope="col" data-i18n="usageHour"></th>
                       <th scope="col" data-i18n="usageProvider"></th>
                       <th scope="col" data-i18n="usageAccount"></th>
+                      <th scope="col" data-i18n="usageClientKey"></th>
                       <th scope="col" data-i18n="usageTotal"></th>
                       <th scope="col" data-i18n="usageInput"></th>
                       <th scope="col" data-i18n="usageOutput"></th>
@@ -1102,6 +1103,7 @@
           usageHour: "小时（UTC）",
           usageProvider: "提供方",
           usageAccount: "账号（auth_index）",
+          usageClientKey: "API 密钥",
           usageWithoutData: "无用量数据的尝试",
           untitled: "未命名会话",
           storageUsed: "实际存储占用",
@@ -1259,6 +1261,7 @@
           usageHour: "Hour (UTC)",
           usageProvider: "Provider",
           usageAccount: "Account (auth_index)",
+          usageClientKey: "API key",
           usageWithoutData: "Attempts without token data",
           untitled: "Untitled session",
           storageUsed: "Storage used",
@@ -1374,6 +1377,7 @@
           usageHour: "Час (UTC)",
           usageProvider: "Провайдер",
           usageAccount: "Аккаунт (auth_index)",
+          usageClientKey: "API-ключ",
           usageWithoutData: "Попытки без данных о токенах",
         },
       };
@@ -1887,7 +1891,7 @@
         loading.hidden = false;
         empty.hidden = error.hidden = report.hidden = true;
         try {
-          var rows = await api("/usage/hourly?hours=24");
+          var rows = await api("/usage/hourly?hours=24&group_by=account_client");
           if (!Array.isArray(rows)) throw Error("Invalid hourly usage report");
           if (!rows.length) {
             empty.hidden = false;
@@ -1915,10 +1919,15 @@
               row.hour_utc.slice(0, 16).replace("T", " "),
               row.provider,
               row.auth_index || "—",
+              row.client_key_alias || keyName(row.client_key_id),
             ].concat(values, number.format(row.attempts_without_usage));
             cells.forEach(function (value) {
               tr.insertCell().textContent = value;
             });
+            // The key cell names the key; its ID and principal stay one hover away.
+            tr.cells[3].title = [row.principal_id, row.client_key_id]
+              .filter(Boolean)
+              .join(" · ");
             body.append(tr);
           });
           totals.forEach(function (node, index) {

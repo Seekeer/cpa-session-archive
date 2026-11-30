@@ -82,11 +82,22 @@ func (s *server) hourlyUsage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "usage report unavailable", http.StatusInternalServerError)
 		return
 	}
+	if groupBy.HasClientKey() {
+		// Aliases live in the archive database, usage in its own file; join
+		// here. Without them the report is still correct, so only log.
+		var mappings []archive.CredentialPrincipal
+		if s.s != nil {
+			if mappings, err = s.s.CredentialPrincipals(r.Context()); err != nil {
+				log.Printf("archive hourly usage: client key aliases unavailable: %v", err)
+			}
+		}
+		archive.LabelUsageClientKeys(report, mappings)
+	}
 	if format == "csv" {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="usage-hourly.csv"`)
 		writer := csv.NewWriter(w)
-		columns := groupBy.Columns()
+		columns := groupBy.ReportColumns()
 		header := append([]string{"hour_utc"}, columns...)
 		_ = writer.Write(append(header, "attempts", "failed_attempts",
 			"attempts_without_usage", "input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens",

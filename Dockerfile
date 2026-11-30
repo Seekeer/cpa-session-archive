@@ -11,6 +11,7 @@ COPY cmd ./cmd
 COPY internal ./internal
 RUN mkdir -p /out && \
     CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -tags cshared -buildmode=c-shared -o /out/cpa-session-archive.so ./cmd/cpa-session-archive && \
+    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -tags cshared -buildmode=c-shared -o /out/cpa-key-auth-policy.so ./cmd/cpa-key-auth-policy && \
     CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o /out/cpa-session-collector ./cmd/cpa-session-collector && \
     CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o /out/cpa-session-identity-migrate ./cmd/cpa-session-identity-migrate && \
     CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o /out/cpa-session-archive-backup ./cmd/cpa-session-archive-backup && \
@@ -19,6 +20,7 @@ FROM ${RUNTIME_IMAGE}
 LABEL org.opencontainers.image.source="https://github.com/linonetwo/cpa-session-archive"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build --chmod=0555 /out/cpa-session-archive.so /plugin/cpa-session-archive.so
+COPY --from=build --chmod=0555 /out/cpa-key-auth-policy.so /plugin/cpa-key-auth-policy.so
 COPY --from=build --chmod=0555 /out/cpa-session-collector /usr/local/bin/cpa-session-collector
 COPY --from=build --chmod=0555 /out/cpa-session-identity-migrate /usr/local/bin/cpa-session-identity-migrate
 COPY --from=build --chmod=0555 /out/cpa-session-archive-backup /usr/local/bin/cpa-session-archive-backup

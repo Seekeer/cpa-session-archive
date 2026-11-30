@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Доступ ключей</title>
+<style>
+  body { font: 14px system-ui; margin: 0; background: #f5f6f8; color: #18202a; }
+  .wrap { max-width: 1240px; margin: auto; padding: 20px; }
+  h1 { margin: 0; font-size: 22px; }
+  .muted { color: #667085; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #667085; word-break: break-all; }
+  .panel { background: white; border: 1px solid #dde2e8; border-radius: 10px; }
+  button, select, input[type=text], input[type=password] { padding: 7px 10px; border: 1px solid #ccd3dc; border-radius: 6px; background: white; font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button.primary { background: #1d4ed8; border-color: #1d4ed8; color: white; }
+  button.ghost { border-color: transparent; background: transparent; color: #1d4ed8; padding: 4px 6px; white-space: nowrap; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .between { justify-content: space-between; }
+  .wrapflex { flex-wrap: wrap; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .c-all { background: #eef1f5; color: #475467; }
+  .c-some { background: #e8efff; color: #1d4ed8; }
+  .c-none, .c-miss, .c-err { background: #fde8e8; color: #b42318; }
+  .c-ok { background: #e7f6ec; color: #17803d; }
+  .c-cool { background: #fff4db; color: #9a5b00; }
+  .c-off { background: #eef1f5; color: #667085; }
+  .md { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 520px; overflow: hidden; }
+  .keys { border-right: 1px solid #dde2e8; display: flex; flex-direction: column; }
+  .key { padding: 10px 14px; border-bottom: 1px solid #edf0f3; cursor: pointer; }
+  .key:hover { background: #f1f7ff; }
+  .key.sel { background: #e8efff; box-shadow: inset 3px 0 #1d4ed8; }
+  .key .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .key .name.unnamed { color: #667085; font-weight: 500; }
+  .dirty { color: #9a5b00; font-size: 12px; }
+  .detail { padding: 16px 20px; min-width: 0; }
+  .grp { font-size: 12px; color: #667085; margin: 14px 0 4px; font-weight: 600; }
+  .auth { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid #edf0f3; }
+  .auth:hover { background: #fafbfc; }
+  .auth.locked { opacity: .55; }
+  .auth > div { flex: 1; min-width: 0; }
+  .warn { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: #fff4db; color: #7a4a00; }
+  .warn.red { background: #fde8e8; color: #8a1c13; }
+  .bar { position: sticky; bottom: 0; margin-top: 14px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, .4); display: none; align-items: center; justify-content: center; z-index: 10; }
+  .modal-bg.open { display: flex; }
+  .modal { width: min(520px, calc(100vw - 32px)); padding: 18px 20px; box-sizing: border-box; }
+  .modal label { display: block; margin: 10px 0 4px; }
+  .modal input[type=text], .modal input[type=password] { width: 100%; box-sizing: border-box; }
+  .note { font-size: 12px; color: #667085; margin-top: 6px; }
+  .error { color: #b42318; }
+  .hidden { display: none !important; }
+  .notice { padding: 10px 12px; margin-bottom: 12px; border-radius: 8px; background: #fde8e8; color: #8a1c13; }
+  .empty { padding: 24px; color: #667085; }
+  @media (max-width: 760px) { .md { grid-template-columns: 1fr; } .keys { border-right: 0; border-bottom: 1px solid #dde2e8; max-height: 320px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="login" class="panel hidden" style="max-width:460px;margin:40px auto;padding:18px 20px">
+    <b data-t="loginTitle"></b>
+    <label style="display:block;margin:12px 0 4px" data-t="apiBase"></label>
+    <input type="text" id="base" style="width:100%;box-sizing:border-box">
+    <label style="display:block;margin:12px 0 4px" data-t="managementKey"></label>
+    <input type="password" id="key" style="width:100%;box-sizing:border-box" autocomplete="off">
+    <div class="error" id="loginError" style="margin-top:8px"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="primary" id="loginOk" data-t="signIn"></button></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="top">
+      <div>
+        <h1 data-t="title"></h1>
+        <div class="muted" style="margin-top:4px" id="subtitle"></div>
+      </div>
+      <div class="row wrapflex">
+        <button id="btnReload" data-t="reload"></button>
+        <button id="btnExport" data-t="export"></button>
+        <button id="btnImport" data-t="import"></button>
+      </div>
+    </div>
+    <div id="authsNotice" class="notice hidden"></div>
+
+    <div class="panel row between wrapflex" style="padding:10px 14px;margin-bottom:14px">
+      <div class="row"><span data-t="defaultLabel"></span>
+        <select id="defaultMode"><option value="allow" data-t="defaultAllow"></option><option value="deny" data-t="defaultDeny"></option></select>
+      </div>
+      <div class="muted" id="defaultHint"></div>
+    </div>
+
+    <div class="panel md">
+      <div class="keys">
+        <div style="padding:10px"><input type="text" id="keySearch" style="width:100%;box-sizing:border-box"></div>
+        <div id="keyList" style="flex:1;overflow:auto"></div>
+        <div style="padding:10px;border-top:1px solid #edf0f3"><button id="btnAdd" style="width:100%" data-t="addKey"></button></div>
+      </div>
+      <div class="detail" id="detail"></div>
+    </div>
+
+    <div class="panel bar">
+      <span id="dirtyText" class="muted"></span>
+      <span class="row"><button id="btnReset" data-t="discard"></button><button class="primary" id="btnSave" data-t="save"></button></span>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="addModal">
+  <div class="panel modal">
+    <div class="row between"><b data-t="addKeyTitle"></b><button class="ghost" data-close>✕</button></div>
+    <label data-t="addKeyValue"></label>
+    <input type="text" id="addValue" autocomplete="off" spellcheck="false">
+    <div class="note" data-t="addKeyNote"></div>
+    <div class="mono" id="addHash" style="margin-top:6px"></div>
+    <label data-t="labelOptional"></label>
+    <input type="text" id="addLabel">
+    <div class="error" id="addError" style="margin-top:8px"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button data-close data-t="cancel"></button><button class="primary" id="addOk" data-t="add"></button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="confirmModal">
+  <div class="panel modal">
+    <div id="confirmText" style="margin:4px 0 14px"></div>
+    <div class="row" style="justify-content:flex-end"><button id="confirmNo" data-t="cancel"></button><button class="primary" id="confirmYes" data-t="continue"></button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="ioModal">
+  <div class="panel modal" style="width:min(640px, calc(100vw - 32px))">
+    <div class="row between"><b id="ioTitle"></b><button class="ghost" data-close>✕</button></div>
+    <textarea id="ioText" spellcheck="false" style="width:100%;height:260px;margin-top:10px;font:12px ui-monospace,Consolas,monospace;box-sizing:border-box"></textarea>
+    <div class="note" id="ioNote"></div>
+    <div class="error" id="ioError" style="margin-top:8px"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button data-close data-t="close"></button><button class="primary hidden" id="ioApply" data-t="apply"></button></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+var PLUGIN = "/v0/management/plugins/cpa-key-auth-policy";
+var I18N = {
+  ru: {
+    title: "Доступ API-ключей к auth-файлам", reload: "Обновить", export: "Экспорт JSON", import: "Импорт JSON",
+    defaultLabel: "Ключ без правила получает:", defaultAllow: "все auth-файлы", defaultDeny: "ничего (запрет)",
+    hintAllow: "Ключи без правила работают как раньше, со всеми auth-файлами.", hintDeny: "Ключи без правила не получат ни одного auth-файла.",
+    confirmDeny: "Все ключи без правила сразу потеряют доступ после сохранения. Продолжить?",
+    searchKeys: "Поиск по имени или ID", addKey: "+ Добавить ключ", discard: "Отменить", save: "Сохранить",
+    noChanges: "Изменений нет", unsaved: "Несохранённые изменения: ", saved: "Сохранено", saving: "Сохраняю…",
+    unnamed: "Без имени", chipAll: "все", chipNone: "нет доступа", chipDefaultAllow: "по умолчанию · все", chipDefaultDeny: "по умолчанию · запрет", of: " из ",
+    notSaved: "● не сохранено", lastSeen: "Последний запрос: ", never: "с запуска плагина не было", copy: "копировать", copied: "скопировано",
+    labelPlaceholder: "Подпись ключа", modeDefault: "По правилу по умолчанию", modeAll: "Без ограничений", modeOnly: "Только выбранные auth-файлы",
+    filterAuths: "Фильтр по имени, email или auth_index", selectAll: "Выбрать все", selectNone: "Снять все",
+    missingGroup: "Есть в правиле, но нет в CPA", missing: "не найден",
+    stActive: "активен", stDisabled: "отключён", stUnavailable: "недоступен", stError: "ошибка", until: "до ",
+    warnNone: "У ключа нет ни одного разрешённого auth-файла: все его запросы будут отклоняться.",
+    warnDead: "Сейчас ни один из разрешённых auth-файлов не работает. Запросы этого ключа будут получать ошибку, на другие auth-файлы они не перейдут.",
+    warnOne: "Сейчас работает только один разрешённый auth-файл. Когда он перестанет работать, запросы этого ключа будут получать ошибку, на другие auth-файлы они не перейдут.",
+    warnDefaultDeny: "Для ключа действует запрет по умолчанию: все его запросы будут отклоняться.",
+    selectKey: "Выберите ключ слева или добавьте новый.", noKeys: "Ключей пока нет. Они появятся после первых запросов или после добавления.",
+    addKeyTitle: "Добавить ключ", addKeyValue: "Сам ключ или его client_key_id", addKeyNote: "Если вставить сам ключ, SHA-256 посчитается в браузере. На сервер уйдёт только хеш, сам ключ нигде не сохраняется.",
+    labelOptional: "Подпись (необязательно)", cancel: "Отмена", continue: "Продолжить", add: "Добавить", addEmpty: "Вставьте ключ или его client_key_id.",
+    exportTitle: "Экспорт правил", exportNote: "Здесь нет сырых ключей, только их SHA-256. Этот JSON можно импортировать на другом инстансе.",
+    importTitle: "Импорт правил", importNote: "Вставьте экспорт с другого инстанса. Правила заменят текущие после сохранения; auth-файлы, которых здесь нет, будут видны как «не найден».",
+    importInvalid: "Это не экспорт правил: ", close: "Закрыть", apply: "Применить",
+    loginTitle: "Вход в management API CPA", apiBase: "Адрес CPA", managementKey: "Management key", signIn: "Войти", loginFailed: "Не удалось войти: ",
+    authsError: "Не удалось получить список auth-файлов из CPA: ", conflict: "Правила изменили в другом окне. Нажмите «Обновить» и повторите изменения.",
+    saveFailed: "Не удалось сохранить: ", loadFailed: "Не удалось загрузить состояние плагина: ", confirmReload: "Несохранённые изменения пропадут. Обновить?",
+    instance: "Инстанс ", authCount: " · auth-файлов в CPA: ", savedAt: " · правила сохранены ", ago: " назад", justNow: "только что",
+    min: " мин", hour: " ч", day: " д"
+  },
+  en: {
+    title: "API key access to auth files", reload: "Reload", export: "Export JSON", import: "Import JSON",
+    defaultLabel: "A key without a rule gets:", defaultAllow: "all auth files", defaultDeny: "nothing (denied)",
+    hintAllow: "Keys without a rule keep using every auth file.", hintDeny: "Keys without a rule get no auth file at all.",
+    confirmDeny: "Every key without a rule loses access once you save. Continue?",
+    searchKeys: "Search by name or ID", addKey: "+ Add key", discard: "Discard", save: "Save",
+    noChanges: "No changes", unsaved: "Unsaved changes: ", saved: "Saved", saving: "Saving…",
+    unnamed: "Unnamed", chipAll: "all", chipNone: "no access", chipDefaultAllow: "default · all", chipDefaultDeny: "default · denied", of: " of ",
+    notSaved: "● not saved", lastSeen: "Last request: ", never: "none since the plugin started", copy: "copy", copied: "copied",
+    labelPlaceholder: "Key label", modeDefault: "Follow the default", modeAll: "No restriction", modeOnly: "Only the selected auth files",
+    filterAuths: "Filter by name, email or auth_index", selectAll: "Select all", selectNone: "Clear all",
+    missingGroup: "In the rule but missing in CPA", missing: "not found",
+    stActive: "active", stDisabled: "disabled", stUnavailable: "unavailable", stError: "error", until: "until ",
+    warnNone: "This key may use no auth file: every request it makes is rejected.",
+    warnDead: "None of the allowed auth files works right now. Requests with this key fail instead of moving to other auth files.",
+    warnOne: "Only one allowed auth file works right now. When it stops, requests with this key fail instead of moving to other auth files.",
+    warnDefaultDeny: "The default denies this key: every request it makes is rejected.",
+    selectKey: "Pick a key on the left or add one.", noKeys: "No keys yet. They appear after the first requests or when you add one.",
+    addKeyTitle: "Add key", addKeyValue: "The key itself or its client_key_id", addKeyNote: "A pasted key is hashed with SHA-256 in the browser. Only the hash is sent; the key is never stored.",
+    labelOptional: "Label (optional)", cancel: "Cancel", continue: "Continue", add: "Add", addEmpty: "Paste a key or its client_key_id.",
+    exportTitle: "Export rules", exportNote: "No raw keys here, only their SHA-256. Import this JSON on another instance.",
+    importTitle: "Import rules", importNote: "Paste an export from another instance. It replaces the current rules once you save; auth files missing here show as not found.",
+    importInvalid: "Not a rules export: ", close: "Close", apply: "Apply",
+    loginTitle: "Sign in to the CPA management API", apiBase: "CPA address", managementKey: "Management key", signIn: "Sign in", loginFailed: "Sign-in failed: ",
+    authsError: "Couldn't read the auth file list from CPA: ", conflict: "The rules changed in another window. Reload and make your changes again.",
+    saveFailed: "Couldn't save: ", loadFailed: "Couldn't load the plugin state: ", confirmReload: "Unsaved changes will be lost. Reload?",
+    instance: "Instance ", authCount: " · auth files in CPA: ", savedAt: " · rules saved ", ago: " ago", justNow: "just now",
+    min: " min", hour: " h", day: " d"
+  }
+};
+var lang = /^ru/i.test(navigator.language || "") ? "ru" : "en";
+function t(key) { return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key; }
+function applyI18n() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(function (node) { node.textContent = t(node.dataset.t); });
+  document.getElementById("keySearch").placeholder = t("searchKeys");
+  document.getElementById("addValue").placeholder = "sk-… / 64 hex";
+}
+
+/* ---------- SHA-256 (works on plain HTTP, where crypto.subtle is missing) ---------- */
+function sha256Hex(text) {
+  var bytes = new TextEncoder().encode(text);
+  var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  var bitLength = bytes.length * 8;
+  var padded = new Uint8Array(((bytes.length + 9 + 63) >> 6) << 6);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  var view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor(bitLength / 0x100000000));
+  view.setUint32(padded.length - 4, bitLength >>> 0);
+  var w = new Uint32Array(64);
+  function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+  for (var offset = 0; offset < padded.length; offset += 64) {
+    for (var i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);
+    for (i = 16; i < 64; i++) {
+      var s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      var s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (i = 0; i < 64; i++) {
+      var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      var t1 = (h + S1 + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+      var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      var t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return H.map(function (x) { return ("00000000" + x.toString(16)).slice(-8); }).join("");
+}
+
+/* ---------- connection to the CPA management API ---------- */
+var usePanelConnection = parent !== window && new URLSearchParams(location.search).get("cpa-panel-connection") === "1";
+var session = null;
+function xor(data, key) { var o = new Uint8Array(data.length); for (var i = 0; i < data.length; i++) o[i] = data[i] ^ key[i % key.length]; return o; }
+function panelAuth() {
+  try {
+    var raw = localStorage.getItem("cli-proxy-auth");
+    if (!raw) return null;
+    if (raw.indexOf("enc::v1::") === 0) {
+      var bin = atob(raw.slice(9)), b = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+      var kb = new TextEncoder().encode("cli-proxy-api-webui::secure-storage|" + location.host + "|" + navigator.userAgent);
+      raw = new TextDecoder().decode(xor(b, kb));
+    }
+    var x = JSON.parse(raw), s = x.state || x;
+    if (s.apiBase && s.managementKey) return { base: s.apiBase.replace(/\/$/, ""), key: s.managementKey };
+  } catch (e) {}
+  return null;
+}
+function panelGet(path) {
+  return new Promise(function (resolve, reject) {
+    var channel = new MessageChannel();
+    var timer = setTimeout(function () { channel.port1.close(); reject(Error("timeout")); }, 35000);
+    channel.port1.onmessage = function (event) {
+      clearTimeout(timer); channel.port1.close();
+      var reply = event.data;
+      if (reply.status >= 200 && reply.status < 300) resolve(reply.data); else reject(Error(reply.status));
+    };
+    parent.postMessage({ type: "cpa-session-archive:management-get:v1", path: path }, location.origin, [channel.port2]);
+  });
+}
+function HttpError(status, body) { var e = Error((body && body.error) || String(status)); e.status = status; e.body = body; return e; }
+async function request(method, path, body) {
+  if (method === "GET" && usePanelConnection && !(session && session.key)) return panelGet(path);
+  if (!session || !session.key) {
+    var stored = panelAuth();
+    if (stored) session = stored; else throw HttpError(401, { error: "management key required" });
+  }
+  var headers = { Authorization: "Bearer " + session.key };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  var response = await fetch(session.base + path, { method: method, headers: headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  var data = null;
+  try { data = await response.json(); } catch (ignore) {}
+  if (!response.ok) throw HttpError(response.status, data);
+  return data;
+}
+async function optional(path) { try { return (await request("GET", path)) || {}; } catch (ignore) { return {}; } }
+
+/* ---------- state ---------- */
+var server = null;          // last state from the plugin
+var saved = null;           // canonical saved policy {default, keys:{id:{label,mode,auths}}}
+var draft = null;           // the same shape, edited in place
+var aliases = {};           // client_key_id -> alias from CPA or the session archive
+var selected = "";
+var authFilter = "";
+var pendingSave = false;
+var statusLine = "";
+
+function normalizeID(value) {
+  var v = String(value || "").trim().toLowerCase().replace(/^sha256:/, "");
+  return /^[0-9a-f]{64}$/.test(v) ? v : "";
+}
+function toModel(policy) {
+  var model = { "default": policy["default"] === "deny" ? "deny" : "allow", keys: {} };
+  (policy.keys || []).forEach(function (rule) {
+    var id = normalizeID(rule.client_key_id);
+    if (id) model.keys[id] = { label: rule.label || "", mode: rule.mode || "default", auths: (rule.auths || []).slice().sort() };
+  });
+  return model;
+}
+function serialize(model) {
+  var keys = Object.keys(model.keys).sort().map(function (id) {
+    var rule = model.keys[id];
+    return { client_key_id: id, label: rule.label.trim(), mode: rule.mode, auths: rule.auths.slice().sort() };
+  }).filter(function (rule) { return rule.mode !== "default" || rule.label || rule.auths.length; });
+  return { "default": model["default"], keys: keys };
+}
+function clone(v) { return JSON.parse(JSON.stringify(v)); }
+function ruleOf(id) { return draft.keys[id] || { label: "", mode: "default", auths: [] }; }
+function editRule(id) { if (!draft.keys[id]) draft.keys[id] = { label: "", mode: "default", auths: [] }; return draft.keys[id]; }
+function sameRule(a, b) {
+  a = a || { label: "", mode: "default", auths: [] }; b = b || { label: "", mode: "default", auths: [] };
+  return a.label.trim() === b.label.trim() && a.mode === b.mode && a.auths.slice().sort().join("\n") === b.auths.slice().sort().join("\n");
+}
+function isDirtyKey(id) { return !sameRule(draft.keys[id], saved.keys[id]); }
+function dirtyCount() {
+  var ids = {}; Object.keys(draft.keys).concat(Object.keys(saved.keys)).forEach(function (id) { ids[id] = 1; });
+  var n = Object.keys(ids).filter(isDirtyKey).length;
+  if (draft["default"] !== saved["default"]) n++;
+  return n;
+}
+function seenMap() { var m = {}; (server.seen_keys || []).forEach(function (s) { m[s.client_key_id] = s.last_seen; }); return m; }
+function allKeyIDs() {
+  var ids = {};
+  Object.keys(draft.keys).forEach(function (id) { ids[id] = 1; });
+  Object.keys(seenMap()).forEach(function (id) { ids[id] = 1; });
+  Object.keys(aliases).forEach(function (id) { ids[id] = 1; });
+  return Object.keys(ids).sort(function (a, b) {
+    var na = keyName(a).toLowerCase(), nb = keyName(b).toLowerCase();
+    if (!na !== !nb) return na ? -1 : 1;
+    return na < nb ? -1 : na > nb ? 1 : a < b ? -1 : 1;
+  });
+}
+function keyName(id) { return ruleOf(id).label.trim() || aliases[id] || ""; }
+function auths() { return server.auths || []; }
+function authByRef(ref) { return auths().filter(function (a) { return a.id === ref || (a.auth_index && a.auth_index === ref); })[0]; }
+function allowed(rule, a) { return rule.auths.indexOf(a.id) >= 0 || (a.auth_index && rule.auths.indexOf(a.auth_index) >= 0); }
+function effectiveMode(rule) { return rule.mode === "default" ? (draft["default"] === "deny" ? "deny" : "all") : rule.mode; }
+function working(a) {
+  var st = String(a.status || "").toLowerCase();
+  return !a.disabled && !a.unavailable && st !== "disabled" && st !== "error";
+}
+function authStatus(a) {
+  var st = String(a.status || "").toLowerCase();
+  if (a.disabled || st === "disabled") return { cls: "off", text: t("stDisabled") };
+  if (st === "error") return { cls: "err", text: t("stError") };
+  if (a.unavailable) return { cls: "cool", text: t("stUnavailable") + (a.next_retry_after ? " " + t("until") + localTime(a.next_retry_after) : "") };
+  if (!st || st === "active" || st === "ready") return { cls: "ok", text: t("stActive") };
+  return { cls: "off", text: a.status };
+}
+
+/* ---------- formatting ---------- */
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+function localTime(value) {
+  var d = new Date(value);
+  return isNaN(d.getTime()) ? String(value) : new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" }).format(d);
+}
+function ago(value) {
+  var d = new Date(value); if (isNaN(d.getTime())) return "";
+  var minutes = Math.round((Date.now() - d.getTime()) / 60000);
+  if (minutes < 1) return t("justNow");
+  if (minutes < 60) return minutes + t("min") + t("ago");
+  if (minutes < 1440) return Math.round(minutes / 60) + t("hour") + t("ago");
+  return Math.round(minutes / 1440) + t("day") + t("ago");
+}
+function chip(id) {
+  var rule = ruleOf(id);
+  if (rule.mode === "default") return draft["default"] === "deny" ? '<span class="chip c-none">' + esc(t("chipDefaultDeny")) + "</span>" : '<span class="chip c-all">' + esc(t("chipDefaultAllow")) + "</span>";
+  if (rule.mode === "all") return '<span class="chip c-all">' + esc(t("chipAll")) + "</span>";
+  var n = auths().filter(function (a) { return allowed(rule, a); }).length;
+  if (!rule.auths.length || !n) return '<span class="chip c-none">' + esc(t("chipNone")) + "</span>";
+  return '<span class="chip c-some">' + n + esc(t("of")) + auths().length + "</span>";
+}
+
+/* ---------- rendering ---------- */
+function render() {
+  document.getElementById("defaultMode").value = draft["default"];
+  document.getElementById("defaultHint").textContent = draft["default"] === "deny" ? t("hintDeny") : t("hintAllow");
+  var sub = t("instance") + location.host + " · " + server.plugin + " " + server.version + t("authCount") + auths().length;
+  if (server.policy.updated_at) sub += t("savedAt") + localTime(server.policy.updated_at);
+  document.getElementById("subtitle").textContent = sub;
+  var notice = document.getElementById("authsNotice");
+  notice.textContent = server.auths_error ? t("authsError") + server.auths_error : "";
+  notice.classList.toggle("hidden", !server.auths_error);
+  renderKeys(); renderDetail(); renderBar();
+}
+function renderKeys() {
+  var q = document.getElementById("keySearch").value.trim().toLowerCase();
+  var seen = seenMap();
+  var ids = allKeyIDs();
+  var html = ids.map(function (id) {
+    var name = keyName(id);
+    if (q && (name + " " + id).toLowerCase().indexOf(q) < 0) return "";
+    return '<div class="key' + (id === selected ? " sel" : "") + '" data-id="' + id + '">' +
+      '<div class="row between"><span class="name' + (name ? "" : " unnamed") + '">' + esc(name || t("unnamed")) + "</span>" + chip(id) + "</div>" +
+      '<div class="row between"><span class="mono">' + id.slice(0, 12) + '…</span><span class="muted" style="font-size:12px">' + esc(seen[id] ? ago(seen[id]) : "") + "</span></div>" +
+      (isDirtyKey(id) ? '<div class="dirty">' + esc(t("notSaved")) + "</div>" : "") + "</div>";
+  }).join("");
+  document.getElementById("keyList").innerHTML = html || '<div class="empty">' + esc(t("noKeys")) + "</div>";
+}
+function authRow(a, rule, locked) {
+  var on = locked ? effectiveMode(rule) === "all" : allowed(rule, a);
+  var st = authStatus(a);
+  var title = [a.label, a.email, a.note].filter(Boolean).join(" · ");
+  return '<label class="auth' + (locked ? " locked" : "") + '"><input type="checkbox" data-auth="' + esc(a.id) + '"' + (on ? " checked" : "") + (locked ? " disabled" : "") + ">" +
+    "<div><div>" + esc(a.email || a.label || a.name || a.id) + (title && title !== (a.email || a.label) ? ' <span class="muted">· ' + esc(title) + "</span>" : "") + "</div>" +
+    '<div class="mono">auth_index ' + esc(a.auth_index || "—") + " · " + esc(a.id) + "</div></div>" +
+    '<span class="chip c-' + st.cls + '" title="' + esc(a.status_message || "") + '">' + esc(st.text) + "</span></label>";
+}
+function renderDetail() {
+  var el = document.getElementById("detail");
+  if (!selected) { el.innerHTML = '<div class="empty">' + esc(t("selectKey")) + "</div>"; return; }
+  var rule = ruleOf(selected), mode = effectiveMode(rule), locked = rule.mode !== "only";
+  var seen = seenMap()[selected];
+  var f = authFilter.toLowerCase(), groups = {};
+  auths().forEach(function (a) {
+    if (f && [a.id, a.name, a.email, a.label, a.auth_index, a.note].join(" ").toLowerCase().indexOf(f) < 0) return;
+    var p = a.provider || "?";
+    (groups[p] = groups[p] || []).push(a);
+  });
+  var orphans = rule.auths.filter(function (ref) { return !authByRef(ref); });
+  var warn = "";
+  if (mode === "deny") warn = '<div class="warn red">' + esc(t("warnDefaultDeny")) + "</div>";
+  else if (mode === "only") {
+    var allowedAuths = auths().filter(function (a) { return allowed(rule, a); });
+    var live = allowedAuths.filter(working).length;
+    if (!rule.auths.length) warn = '<div class="warn red">' + esc(t("warnNone")) + "</div>";
+    else if (!live) warn = '<div class="warn red">' + esc(t("warnDead")) + "</div>";
+    else if (live === 1) warn = '<div class="warn">' + esc(t("warnOne")) + "</div>";
+  }
+  var radio = function (value, label) {
+    return '<label class="row"><input type="radio" name="mode" value="' + value + '"' + (rule.mode === value ? " checked" : "") + "> " + esc(label) + "</label>";
+  };
+  el.innerHTML =
+    '<div><input type="text" id="labelInput" value="' + esc(rule.label) + '" placeholder="' + esc(aliases[selected] || t("labelPlaceholder")) + '" style="font-size:16px;font-weight:600;width:min(360px,100%)">' +
+    '<div class="mono" style="margin-top:6px">client_key_id ' + selected + ' <button class="ghost" id="copyId">' + esc(t("copy")) + "</button></div>" +
+    '<div class="muted" style="font-size:12px">' + esc(t("lastSeen")) + esc(seen ? localTime(seen) + " (" + ago(seen) + ")" : t("never")) + "</div></div>" +
+    '<div class="row wrapflex" style="gap:18px;margin:16px 0 8px">' + radio("default", t("modeDefault")) + radio("all", t("modeAll")) + radio("only", t("modeOnly")) + "</div>" +
+    '<div class="row between wrapflex"><input type="text" id="authFilter" placeholder="' + esc(t("filterAuths")) + '" value="' + esc(authFilter) + '" style="width:min(360px,100%)">' +
+    '<span><button class="ghost" id="selAll">' + esc(t("selectAll")) + '</button><button class="ghost" id="selNone">' + esc(t("selectNone")) + "</button></span></div>" +
+    Object.keys(groups).sort().map(function (p) {
+      return '<div class="grp">' + esc(p) + " · " + groups[p].length + "</div>" + groups[p].map(function (a) { return authRow(a, rule, locked); }).join("");
+    }).join("") +
+    (orphans.length ? '<div class="grp">' + esc(t("missingGroup")) + " · " + orphans.length + "</div>" + orphans.map(function (ref) {
+      return '<label class="auth' + (locked ? " locked" : "") + '"><input type="checkbox" checked data-orphan="' + esc(ref) + '"' + (locked ? " disabled" : "") + '><div class="muted">' + esc(ref) + '</div><span class="chip c-miss">' + esc(t("missing")) + "</span></label>";
+    }).join("") : "") + warn;
+}
+function renderBar() {
+  var n = dirtyCount(), el = document.getElementById("dirtyText");
+  el.textContent = statusLine || (n ? t("unsaved") + n : t("noChanges"));
+  el.className = statusLine && /^(✕|!)/.test(statusLine) ? "error" : n ? "dirty" : "muted";
+}
+
+/* ---------- loading and saving ---------- */
+async function loadAliases() {
+  var results = await Promise.all([
+    optional("/v0/management/api-key-aliases"),
+    optional("/v0/management/plugins/cpa-session-archive/identity-mappings")
+  ]);
+  var out = {};
+  (results[1].mappings || []).forEach(function (m) { var id = normalizeID(m.credential_hash); if (id && m.alias) out[id] = m.alias; });
+  (results[0].items || []).forEach(function (item) { var id = normalizeID(item.apiKeyHash || item.api_key_hash); if (id && item.alias) out[id] = item.alias; });
+  aliases = out;
+}
+function adopt(state) {
+  server = state;
+  saved = toModel(state.policy);
+  draft = clone(saved);
+}
+async function load() {
+  var results = await Promise.all([request("GET", PLUGIN + "/state"), loadAliases()]);
+  adopt(results[0]);
+  if (!selected) selected = allKeyIDs()[0] || "";
+  statusLine = "";
+  render();
+}
+async function save() {
+  var body = serialize(draft);
+  body.version = 1;
+  body.revision = server.policy.revision;
+  statusLine = t("saving"); renderBar();
+  try {
+    adopt(await request("PUT", PLUGIN + "/policy", body));
+    statusLine = "";
+    render();
+    statusLine = t("saved"); renderBar(); statusLine = "";
+  } catch (e) {
+    if (e.status === 401 && !session) {
+      // Panel connections are read-only; ask for the key and keep the draft.
+      pendingSave = true; statusLine = ""; renderBar(); showLogin(); return;
+    }
+    statusLine = "✕ " + (e.status === 409 ? t("conflict") : t("saveFailed") + e.message);
+    renderBar(); statusLine = "";
+  }
+}
+
+/* ---------- events ---------- */
+function on(id, event, fn) { document.getElementById(id).addEventListener(event, fn); }
+on("keyList", "click", function (e) { var el = e.target.closest(".key"); if (!el) return; selected = el.dataset.id; renderKeys(); renderDetail(); });
+on("keySearch", "input", renderKeys);
+on("detail", "change", function (e) {
+  var tg = e.target;
+  if (tg.name === "mode") editRule(selected).mode = tg.value;
+  else if (tg.dataset.auth) {
+    var rule = editRule(selected), a = authByRef(tg.dataset.auth);
+    rule.auths = rule.auths.filter(function (ref) { return ref !== a.id && ref !== a.auth_index; });
+    if (tg.checked) rule.auths.push(a.id);
+  } else if (tg.dataset.orphan) editRule(selected).auths = ruleOf(selected).auths.filter(function (ref) { return ref !== tg.dataset.orphan; });
+  else return;
+  renderKeys(); renderDetail(); renderBar();
+});
+on("detail", "input", function (e) {
+  if (e.target.id === "labelInput") { editRule(selected).label = e.target.value; renderKeys(); renderBar(); }
+  if (e.target.id === "authFilter") {
+    authFilter = e.target.value; renderDetail();
+    var input = document.getElementById("authFilter"); input.focus(); input.setSelectionRange(authFilter.length, authFilter.length);
+  }
+});
+on("detail", "click", function (e) {
+  if (e.target.id === "selAll") { var r = editRule(selected); r.mode = "only"; auths().forEach(function (a) { if (!allowed(r, a)) r.auths.push(a.id); }); }
+  else if (e.target.id === "selNone") { var n = editRule(selected); n.mode = "only"; n.auths = []; }
+  else if (e.target.id === "copyId") { if (navigator.clipboard) navigator.clipboard.writeText(selected); e.target.textContent = t("copied"); return; }
+  else return;
+  renderKeys(); renderDetail(); renderBar();
+});
+// window.confirm may be blocked inside the management panel iframe.
+function ask(message) {
+  return new Promise(function (resolve) {
+    var modal = document.getElementById("confirmModal");
+    document.getElementById("confirmText").textContent = message;
+    function done(answer) {
+      modal.classList.remove("open");
+      document.getElementById("confirmYes").onclick = null;
+      document.getElementById("confirmNo").onclick = null;
+      resolve(answer);
+    }
+    document.getElementById("confirmYes").onclick = function () { done(true); };
+    document.getElementById("confirmNo").onclick = function () { done(false); };
+    modal.classList.add("open");
+  });
+}
+on("defaultMode", "change", async function (e) {
+  var value = e.target.value;
+  if (value === "deny" && draft["default"] !== "deny") {
+    e.target.value = draft["default"];
+    if (!(await ask(t("confirmDeny")))) return;
+  }
+  draft["default"] = value; render();
+});
+on("btnReset", "click", function () { draft = clone(saved); render(); });
+on("btnSave", "click", save);
+on("btnReload", "click", async function () {
+  if (dirtyCount() && !(await ask(t("confirmReload")))) return;
+  load().catch(loadError);
+});
+document.querySelectorAll("[data-close]").forEach(function (b) { b.addEventListener("click", function () { b.closest(".modal-bg").classList.remove("open"); }); });
+function addValueID() {
+  var v = document.getElementById("addValue").value.trim();
+  if (!v) return "";
+  return normalizeID(v) || sha256Hex(v);
+}
+on("btnAdd", "click", function () {
+  ["addValue", "addLabel"].forEach(function (id) { document.getElementById(id).value = ""; });
+  document.getElementById("addHash").textContent = ""; document.getElementById("addError").textContent = "";
+  document.getElementById("addModal").classList.add("open");
+  document.getElementById("addValue").focus();
+});
+on("addValue", "input", function () { var id = addValueID(); document.getElementById("addHash").textContent = id ? "client_key_id " + id : ""; document.getElementById("addError").textContent = ""; });
+on("addOk", "click", function () {
+  var id = addValueID();
+  if (!id) { document.getElementById("addError").textContent = t("addEmpty"); return; }
+  var label = document.getElementById("addLabel").value.trim();
+  var rule = editRule(id);
+  if (label) rule.label = label;
+  document.getElementById("addValue").value = "";
+  selected = id; document.getElementById("addModal").classList.remove("open"); render();
+});
+on("btnExport", "click", function () {
+  var body = serialize(draft); body.version = 1;
+  document.getElementById("ioTitle").textContent = t("exportTitle");
+  document.getElementById("ioText").value = JSON.stringify(body, null, 2);
+  document.getElementById("ioNote").textContent = t("exportNote");
+  document.getElementById("ioError").textContent = "";
+  document.getElementById("ioApply").classList.add("hidden");
+  document.getElementById("ioModal").classList.add("open");
+});
+on("btnImport", "click", function () {
+  document.getElementById("ioTitle").textContent = t("importTitle");
+  document.getElementById("ioText").value = "";
+  document.getElementById("ioNote").textContent = t("importNote");
+  document.getElementById("ioError").textContent = "";
+  document.getElementById("ioApply").classList.remove("hidden");
+  document.getElementById("ioModal").classList.add("open");
+});
+on("ioApply", "click", function () {
+  var parsed;
+  try {
+    parsed = JSON.parse(document.getElementById("ioText").value);
+    if (!parsed || !Array.isArray(parsed.keys)) throw Error("keys");
+    parsed.keys.forEach(function (rule, i) {
+      if (!normalizeID(rule.client_key_id)) throw Error("keys[" + i + "].client_key_id");
+      if (["default", "all", "only", undefined, ""].indexOf(rule.mode) < 0) throw Error("keys[" + i + "].mode");
+      if (rule.auths !== undefined && !Array.isArray(rule.auths)) throw Error("keys[" + i + "].auths");
+    });
+    if (["allow", "deny", undefined].indexOf(parsed["default"]) < 0) throw Error("default");
+  } catch (e) {
+    document.getElementById("ioError").textContent = t("importInvalid") + e.message;
+    return;
+  }
+  draft = toModel(parsed);
+  if (!draft.keys[selected]) selected = allKeyIDs()[0] || "";
+  document.getElementById("ioModal").classList.remove("open");
+  render();
+});
+window.addEventListener("beforeunload", function (e) { if (draft && dirtyCount()) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ---------- start ---------- */
+function showLogin(message) {
+  document.getElementById("app").classList.add("hidden");
+  document.getElementById("login").classList.remove("hidden");
+  document.getElementById("base").value = (session && session.base) || location.origin;
+  document.getElementById("loginError").textContent = message || "";
+}
+function loadError(e) {
+  if (e.status === 401 || e.status === 403) { showLogin(e.status === 403 ? t("loginFailed") + e.message : ""); return; }
+  document.getElementById("app").classList.remove("hidden");
+  document.getElementById("subtitle").textContent = t("loadFailed") + e.message;
+}
+on("loginOk", "click", function () {
+  session = { base: document.getElementById("base").value.trim().replace(/\/$/, ""), key: document.getElementById("key").value };
+  document.getElementById("key").value = "";
+  if (pendingSave && draft) {
+    pendingSave = false;
+    document.getElementById("login").classList.add("hidden");
+    document.getElementById("app").classList.remove("hidden");
+    save();
+    return;
+  }
+  start();
+});
+function start() {
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("app").classList.remove("hidden");
+  load().catch(loadError);
+}
+applyI18n();
+if (!session && !usePanelConnection) session = panelAuth();
+if (!session && !usePanelConnection) showLogin(); else start();
+</script>
+</body>
+</html>

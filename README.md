@@ -67,8 +67,10 @@ attestation evidence. See [v0.8.12 release contract](docs/release-v0.8.12.md).
 Local and cluster nodes must consume the recorded `ghcr.io/...@sha256:...`
 reference and never build a deployment image themselves.
 
-The image contains `/plugin/cpa-session-archive.so`, the collector,
-`cpa-session-identity-migrate`, and `cpa-session-archive-backup`.
+The image contains `/plugin/cpa-session-archive.so`,
+`/plugin/cpa-key-auth-policy.so` (see
+[Auth files per inbound API key](#auth-files-per-inbound-api-key)), the
+collector, `cpa-session-identity-migrate`, and `cpa-session-archive-backup`.
 
 ## CPA configuration
 
@@ -229,6 +231,107 @@ rotation and stable ownership must use `cpa-session-identity-migrate`. The
 modes create an online SQLite backup unless an explicit existing external
 snapshot reference is supplied. Repository automation and test scripts use
 TypeScript only; Go remains the product implementation language.
+
+## Auth files per inbound API key
+
+`cpa-key-auth-policy` is a second, independent native plugin built from this
+repository (`./cmd/cpa-key-auth-policy`). It decides which provider auth files
+(upstream credentials) each inbound CPA API key may use: requests made with
+key A are served only by the auth files selected for A. It does not depend on
+the archive plugin or the collector.
+
+### How it works
+
+The plugin is a CPA scheduler plugin. Before CPA picks an auth file for a
+request, it offers the plugin every available candidate of all priority tiers
+(`scheduler_across_priorities`). The plugin removes the candidates the key may
+not use (`exclude_candidates`); CPA then picks among the rest with its own
+strategy (round-robin, fill-first, session affinity, weights and priorities
+unchanged). Every retry after a failed attempt goes through the plugin again,
+so failover stays inside the allowlist:
+
+- If the allowed auth files are cooling down, the request gets CPA's usual
+  cooldown error; if none is available at all, it gets `auth_not_found`
+  ("no auth available"). It never moves to an auth file outside the list.
+- A key whose allowlist is empty, or a key without a rule while the default is
+  "deny", is rejected with `auth_unavailable` and a reason naming the first 12
+  characters of its `client_key_id`.
+- A key without a rule follows the default: "allow" (all auth files, the
+  default, so installing the plugin changes nothing) or "deny".
+
+Keys are identified by `client_key_id`, the lowercase SHA-256 hex digest of
+the key, the same value as in the hourly usage report. The plugin hashes the
+key from `Authorization: Bearer`, `X-Goog-Api-Key` or `X-Api-Key` in that
+order and uses CPA's `caller_scope` metadata to pick the header CPA actually
+accepted. Raw keys are never stored, logged or returned. A key sent only as a
+query parameter (`?key=`) cannot be identified and follows the default.
+
+A rule names auth files by their CPA ID (the auth file name shown in Auth
+Files) or by `auth_index`. The plugin reads the list of auth files through
+CPA's `host.auth.list` callback; only display fields (ID, `auth_index`, name,
+provider, label, email, note, status) are copied.
+
+### Requirements and caveats
+
+- CLIProxyAPI v8.0.71 or later (scheduler `exclude_candidates`). With other
+  scheduler plugins, use v8.1.1 or later and give this plugin a larger
+  `priority` than theirs (CPA calls larger values first): a scheduler that
+  picks an auth file itself before this plugin runs bypasses the allowlist.
+- If CPA disables the plugin (for example after a crash), keys are no longer
+  restricted. Check the plugin status after upgrades.
+- Any active scheduler plugin turns off CPA's inspection of unavailable
+  session-affinity bindings (the `rebind-never` path).
+
+### Configuration
+
+~~~yaml
+plugins:
+  enabled: true
+  dir: /root/.cli-proxy-api/plugins
+  configs:
+    cpa-key-auth-policy:
+      enabled: true
+      priority: 100 # run before other scheduler plugins
+      # Defaults to cpa-key-auth-policy/policy.json under the CPA user's
+      # config directory. Use a persistent volume.
+      state_path: /data/cpa-key-auth-policy.json
+~~~
+
+Copy `/plugin/cpa-key-auth-policy.so` from the image (or build it with
+`go build -tags cshared -buildmode=c-shared`) into the plugin directory. Each
+CPA instance keeps its own state file; use Export and Import on the page to
+copy rules between instances (auth file IDs must match there).
+
+### Editing the rules
+
+The plugin adds a "Доступ ключей" (key access) page to the CPA management
+panel. The left column lists keys that have a rule, keys the plugin has seen in
+requests since it started, and keys named in CPA's key aliases or in the
+archive's identity mappings. For the selected key you choose "follow the
+default", "no restriction" or "only the selected auth files" and tick auth
+files, grouped by provider with their current status. The page warns when a
+restricted key has no working allowed auth file, lists auth files that are in
+a rule but missing in CPA, and asks for confirmation before switching the
+default to "deny". To add a key, paste the key itself (it is hashed in the
+browser; only the digest is sent) or its `client_key_id`.
+
+Management API (management key required):
+
+- `GET /v0/management/plugins/cpa-key-auth-policy/state` returns the policy,
+  the auth files, and the keys seen since the plugin started.
+- `PUT /v0/management/plugins/cpa-key-auth-policy/policy` replaces the policy.
+  Send the `revision` you read; a stale revision gets HTTP 409.
+
+~~~bash
+curl -X PUT -H "Authorization: Bearer $MANAGEMENT_KEY" \
+  "$CPA/v0/management/plugins/cpa-key-auth-policy/policy" \
+  -d '{"revision":0,"default":"allow","keys":[
+        {"client_key_id":"<sha256 of key A>","label":"App A","mode":"only",
+         "auths":["codex-main.json","7c21a9e04f3b8d16"]}]}'
+~~~
+
+`mode` is `default`, `all` or `only`; `auths` is used only with `only`. The
+state file is written atomically with mode 0600.
 
 ## Management UI and faceted search
 

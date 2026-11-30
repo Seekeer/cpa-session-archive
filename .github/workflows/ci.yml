@@ -58,6 +58,7 @@ jobs:
         run: |
           mkdir -p /tmp/cpa-session-archive-ci
           CGO_ENABLED=1 go build -trimpath -buildvcs=false -tags cshared -buildmode=c-shared -o /tmp/cpa-session-archive-ci/cpa-session-archive.so ./cmd/cpa-session-archive
+          CGO_ENABLED=1 go build -trimpath -buildvcs=false -tags cshared -buildmode=c-shared -o /tmp/cpa-session-archive-ci/cpa-key-auth-policy.so ./cmd/cpa-key-auth-policy
           CGO_ENABLED=1 go build -trimpath -buildvcs=false -o /tmp/cpa-session-archive-ci/cpa-session-collector ./cmd/cpa-session-collector
           CGO_ENABLED=1 go build -trimpath -buildvcs=false -o /tmp/cpa-session-archive-ci/cpa-session-identity-migrate ./cmd/cpa-session-identity-migrate
           CGO_ENABLED=1 go build -trimpath -buildvcs=false -o /tmp/cpa-session-archive-ci/cpa-session-archive-backup ./cmd/cpa-session-archive-backup

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,7 +21,8 @@ import (
 
 type server struct {
 	s                   *archive.Store
-	q                   chan archive.Record
+	usage               *archive.UsageStore
+	ingestMu            sync.Mutex
 	startupReady        <-chan struct{}
 	ticketMu            sync.Mutex
 	tickets             map[string]exportTicket
@@ -57,6 +59,10 @@ func main() {
 	dbPath := env("ARCHIVE_DB", "/data/archive.sqlite")
 	storeUpstream := env("STORE_UPSTREAM_REQUEST", "false") == "true"
 	st, e := archive.OpenStore(dbPath, storeUpstream)
+	if e != nil {
+		log.Fatal(e)
+	}
+	usage, e := archive.OpenUsageStore(env("ARCHIVE_USAGE_DB", filepath.Join(filepath.Dir(dbPath), "usage.sqlite")), env("ARCHIVE_USAGE_INSTANCE", "local"))
 	if e != nil {
 		log.Fatal(e)
 	}
@@ -124,16 +130,17 @@ func main() {
 			return nil
 		}
 	}
-	s := &server{s: st, q: make(chan archive.Record, 4096), startupReady: startStartupTasks(
+	s := &server{s: st, usage: usage, startupReady: startStartupTasks(
 		startupTask{name: "repair chain", run: repairChain},
 		startupTask{name: "turn projection", run: turnProjection},
 		startupTask{name: "turn facet projection", run: turnFacets},
 	), tickets: map[string]exportTicket{}, turnTextJobs: map[string]bool{}}
-	go s.writer()
 	go s.digestRefresher()
 	http.HandleFunc("/healthz", s.health)
 	http.HandleFunc("/readyz", s.ready)
 	http.HandleFunc("/ingest", s.ingest)
+	http.HandleFunc("/ingest/usage", s.ingestUsage)
+	http.HandleFunc("/v1/usage/hourly", s.hourlyUsage)
 	http.HandleFunc("/v1/stats", s.stats)
 	http.HandleFunc("/v1/facets", s.facets)
 	http.HandleFunc("/v1/identity-mappings", s.identityMappings)
@@ -267,58 +274,43 @@ func (s *server) ingest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method", 405)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 192<<20)
+	if !s.ingestMu.TryLock() {
+		http.Error(w, "collector busy", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.ingestMu.Unlock()
+	r.Body = http.MaxBytesReader(w, r.Body, archive.MaxIngestBytes)
 	var rec archive.Record
-	if e := json.NewDecoder(r.Body).Decode(&rec); e != nil || rec.RequestID == "" {
-		http.Error(w, "invalid record", 400)
+	decoder := json.NewDecoder(r.Body)
+	err := decoder.Decode(&rec)
+	if err == nil {
+		if tail := decoder.Decode(&struct{}{}); tail != io.EOF {
+			err = errors.New("expected exactly one archive record")
+			var tooLarge *http.MaxBytesError
+			if errors.As(tail, &tooLarge) {
+				err = tail
+			}
+		}
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, "record too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if err != nil || strings.TrimSpace(rec.RequestID) == "" {
+		http.Error(w, "invalid record", http.StatusBadRequest)
 		return
 	}
 	if rec.SessionID == "" {
 		rec.SessionID = "request:" + rec.RequestID
 	}
-	select {
-	case s.q <- rec:
-		w.WriteHeader(202)
-	default:
-		http.Error(w, "queue full", 503)
+	if err := s.s.PutRecordOnce(rec); err != nil {
+		log.Printf("archive ingest failed request_id=%s: %v", rec.RequestID, err)
+		http.Error(w, "archive commit failed", http.StatusServiceUnavailable)
+		return
 	}
-}
-func (s *server) writer() {
-	batch := make([]archive.Record, 0, 64)
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case r := <-s.q:
-			batch = append(batch, r)
-			if len(batch) >= 64 {
-				s.flush(batch)
-				batch = batch[:0]
-			}
-		case <-tick.C:
-			if len(batch) > 0 {
-				s.flush(batch)
-				batch = batch[:0]
-			}
-		}
-	}
-}
-func (s *server) flush(batch []archive.Record) {
-	for attempt := 1; ; attempt++ {
-		e := s.s.PutBatch(batch)
-		if e == nil {
-			return
-		}
-		message := strings.ToLower(e.Error())
-		if !strings.Contains(message, "database is locked") && !strings.Contains(message, "database is busy") {
-			log.Printf("archive batch dropped after non-retryable error: %v", e)
-			return
-		}
-		if attempt == 1 || attempt%10 == 0 {
-			log.Printf("archive batch waiting for SQLite lock: attempt=%d records=%d", attempt, len(batch))
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
+	w.Header().Set(archive.CommitHeader, archive.CommitVersion)
+	w.WriteHeader(http.StatusNoContent)
 }
 func (s *server) sessions(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Has("cursor_protocol") {

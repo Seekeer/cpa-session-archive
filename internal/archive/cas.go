@@ -41,7 +41,9 @@ func CompactPayload(raw []byte) ([]byte, []Blob, error) {
 	var v any
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := dec.Decode(&v); err == nil {
+	// Chat Completions stream hooks can concatenate JSON documents without
+	// SSE framing. A successful first Decode does not make that one payload.
+	if err := dec.Decode(&v); err == nil && len(bytes.TrimSpace(raw[dec.InputOffset():])) == 0 {
 		blobs := map[string]Blob{}
 		v = compactValue(v, 0, blobs)
 		m, err := json.Marshal(v)

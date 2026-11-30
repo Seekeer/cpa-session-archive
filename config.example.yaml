@@ -1,6 +1,7 @@
 enabled: true
 endpoint: http://cpa-session-collector:8080
-queue_size: 2048
+spool_path: /archive-spool/spool.sqlite
+spool_max_bytes: 1073741824
 max_body_bytes: 67108864
 timeout: 5s
 store_upstream_request: false

@@ -31,7 +31,7 @@ type managementResponse struct {
 
 func (p *Plugin) managementRegistration() map[string]any {
 	base := "/plugins/" + pluginID
-	return map[string]any{"Routes": []map[string]string{{"Method": "GET", "Path": base + "/stats"}, {"Method": "GET", "Path": base + "/facets"}, {"Method": "GET", "Path": base + "/sessions"}, {"Method": "GET", "Path": base + "/turns"}, {"Method": "GET", "Path": base + "/turn-text"}, {"Method": "GET", "Path": base + "/requests"}, {"Method": "GET", "Path": base + "/request-context"}, {"Method": "GET", "Path": base + "/request-view"}, {"Method": "GET", "Path": base + "/export"}, {"Method": "GET", "Path": base + "/identity-mappings"}, {"Method": "PUT", "Path": base + "/identity-mappings"}}, "Resources": []map[string]string{{"Path": "/index.html", "Menu": "会话归档", "Description": "Browse archived projects, sessions and training data."}}}
+	return map[string]any{"Routes": []map[string]string{{"Method": "GET", "Path": base + "/stats"}, {"Method": "GET", "Path": base + "/facets"}, {"Method": "GET", "Path": base + "/sessions"}, {"Method": "GET", "Path": base + "/turns"}, {"Method": "GET", "Path": base + "/turn-text"}, {"Method": "GET", "Path": base + "/requests"}, {"Method": "GET", "Path": base + "/request-context"}, {"Method": "GET", "Path": base + "/request-view"}, {"Method": "GET", "Path": base + "/export"}, {"Method": "GET", "Path": base + "/identity-mappings"}, {"Method": "PUT", "Path": base + "/identity-mappings"}, {"Method": "GET", "Path": base + "/usage/hourly"}}, "Resources": []map[string]string{{"Path": "/index.html", "Menu": "Архив сессий", "Description": "Browse archived projects, sessions and training data."}}}
 }
 func (p *Plugin) handleManagement(raw []byte) ([]byte, error) {
 	var r managementRequest
@@ -64,6 +64,8 @@ func (p *Plugin) handleManagement(raw []byte) ([]byte, error) {
 		target = "/v1/stats"
 	case r.Method == http.MethodGet && path == base+"/facets":
 		target = "/v1/facets"
+	case r.Method == http.MethodGet && path == base+"/usage/hourly":
+		target = "/v1/usage/hourly"
 	case (r.Method == http.MethodGet || r.Method == http.MethodPut) && path == base+"/identity-mappings":
 		target = "/v1/identity-mappings"
 	case r.Method == http.MethodGet && path == base+"/sessions":
@@ -93,7 +95,10 @@ func (p *Plugin) handleManagement(raw []byte) ([]byte, error) {
 	default:
 		return ok(managementResponse{StatusCode: 404, Body: []byte("{\"error\":\"not found\"}")})
 	}
-	u := strings.TrimSuffix(p.endpoint, "/ingest") + target
+	p.mu.Lock()
+	endpoint, client := p.endpoint, p.client
+	p.mu.Unlock()
+	u := strings.TrimSuffix(endpoint, "/ingest") + target
 	if len(r.Query) > 0 {
 		q := url.Values{}
 		for k, v := range r.Query {
@@ -105,11 +110,14 @@ func (p *Plugin) handleManagement(raw []byte) ([]byte, error) {
 			u += "?" + q.Encode()
 		}
 	}
-	req, _ := http.NewRequest(r.Method, u, bytes.NewReader(r.Body))
+	req, err := http.NewRequest(r.Method, u, bytes.NewReader(r.Body))
+	if err != nil {
+		return nil, err
+	}
 	if len(r.Body) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, e := p.client.Do(req)
+	resp, e := client.Do(req)
 	if e != nil {
 		body, _ := json.Marshal(map[string]string{"error": "collector unavailable", "detail": fmt.Sprintf("%s: %v", u, e)})
 		return ok(managementResponse{StatusCode: 502, Headers: http.Header{"Content-Type": []string{"application/json"}}, Body: body})

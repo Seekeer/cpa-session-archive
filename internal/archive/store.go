@@ -110,7 +110,7 @@ func reportArchiveMigrationProgress(started time.Time, ticks <-chan time.Time, s
 }
 
 func OpenStore(path string, storeUpstream bool) (*Store, error) {
-	db, e := sql.Open("sqlite3", path+"?_busy_timeout=5000&_journal_mode=WAL&_synchronous=NORMAL&_foreign_keys=on")
+	db, e := sql.Open("sqlite3", path+"?_busy_timeout=5000&_journal_mode=WAL&_synchronous=FULL&_foreign_keys=on")
 	if e != nil {
 		return nil, e
 	}
@@ -299,6 +299,15 @@ func putPayloadContext(ctx context.Context, tx *sql.Tx, raw []byte) (string, err
 	return mb.Hash, nil
 }
 func (s *Store) PutBatch(batch []Record) error {
+	return s.putBatch(batch, false)
+}
+
+// PutRecordOnce treats request_id as the idempotency key of HTTP delivery.
+func (s *Store) PutRecordOnce(record Record) error {
+	return s.putBatch([]Record{record}, true)
+}
+
+func (s *Store) putBatch(batch []Record, insertOnly bool) error {
 	identityIndex, e := s.credentialPrincipalIndex(context.Background())
 	if e != nil {
 		return e
@@ -327,6 +336,15 @@ func (s *Store) PutBatch(batch []Record) error {
 	}
 	defer turnSt.Close()
 	for _, r := range batch {
+		if insertOnly {
+			var exists bool
+			if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM records WHERE request_id = ?)", r.RequestID).Scan(&exists); e != nil {
+				return e
+			}
+			if exists {
+				continue
+			}
+		}
 		resolveIdentity(&r, identityIndex)
 		orig, e := putPayload(tx, r.OriginalRequest)
 		if e != nil {

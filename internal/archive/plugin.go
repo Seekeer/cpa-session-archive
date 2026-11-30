@@ -2,8 +2,6 @@ package archive
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +9,8 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,7 +24,8 @@ import (
 type pluginConfig struct {
 	Enabled              bool   `yaml:"enabled"`
 	Endpoint             string `yaml:"endpoint"`
-	QueueSize            int    `yaml:"queue_size"`
+	SpoolPath            string `yaml:"spool_path"`
+	SpoolMaxBytes        int64  `yaml:"spool_max_bytes"`
 	MaxBodyBytes         int    `yaml:"max_body_bytes"`
 	Timeout              string `yaml:"timeout"`
 	StoreUpstreamRequest bool   `yaml:"store_upstream_request"`
@@ -39,13 +40,13 @@ type state struct {
 type Plugin struct {
 	mu            sync.Mutex
 	active        map[string]*state
-	q             chan Record
-	stop          chan struct{}
+	delivery      *delivery
+	usageDelivery *delivery
+	stopped       bool
 	client        *http.Client
 	endpoint      string
 	max           int
 	storeUpstream bool
-	wg            sync.WaitGroup
 }
 type envelope struct {
 	OK     bool `json:"ok"`
@@ -75,7 +76,7 @@ func NewPlugin() *Plugin {
 		Proxy:       nil,
 		DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 	}
-	return &Plugin{active: map[string]*state{}, stop: make(chan struct{}), client: &http.Client{Timeout: 5 * time.Second, Transport: transport}, max: 64 << 20}
+	return &Plugin{active: map[string]*state{}, client: &http.Client{Timeout: 5 * time.Second, Transport: transport}, max: 64 << 20}
 }
 func ok(v any) ([]byte, error) { return json.Marshal(envelope{OK: true, Result: v}) }
 func (p *Plugin) Handle(method string, raw []byte) ([]byte, error) {
@@ -114,12 +115,21 @@ func (p *Plugin) Handle(method string, raw []byte) ([]byte, error) {
 		}
 		p.captureChunk(r)
 		return ok(map[string]any{})
+	case "usage.handle":
+		if err := p.captureUsage(raw); err != nil {
+			log.Printf("archive usage capture failed: %v", err)
+			return nil, err
+		}
+		return ok(map[string]any{})
 	case "request.complete":
 		var r completion
 		if json.Unmarshal(raw, &r) != nil {
 			return nil, errors.New("invalid completion")
 		}
-		p.complete(r)
+		if err := p.complete(r); err != nil {
+			log.Printf("archive completion failed: %v", err)
+			return nil, err
+		}
 		return ok(map[string]any{})
 	default:
 		return nil, errors.New("unknown method")
@@ -127,30 +137,72 @@ func (p *Plugin) Handle(method string, raw []byte) ([]byte, error) {
 }
 func (p *Plugin) configure(raw []byte) ([]byte, error) {
 	var l lifecycle
-	_ = json.Unmarshal(raw, &l)
-	c := pluginConfig{Enabled: true, QueueSize: 2048, MaxBodyBytes: 64 << 20, Timeout: "5s"}
-	_ = yaml.Unmarshal(l.ConfigYAML, &c)
-	if c.QueueSize < 64 {
-		c.QueueSize = 64
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return nil, err
 	}
-	if c.MaxBodyBytes > 0 {
-		p.max = c.MaxBodyBytes
+	c := pluginConfig{Enabled: true, SpoolMaxBytes: defaultSpoolBytes, MaxBodyBytes: 64 << 20, Timeout: "5s"}
+	if err := yaml.Unmarshal(l.ConfigYAML, &c); err != nil {
+		return nil, err
 	}
-	if d, e := time.ParseDuration(c.Timeout); e == nil {
-		p.client.Timeout = d
+	if c.MaxBodyBytes <= 0 || c.MaxBodyBytes > 64<<20 || c.SpoolMaxBytes <= 0 {
+		return nil, errors.New("max_body_bytes must be between 1 and 67108864; spool_max_bytes must be positive")
+	}
+	timeout, err := time.ParseDuration(c.Timeout)
+	if err != nil || timeout <= 0 {
+		return nil, errors.New("timeout must be a positive duration")
 	}
 	endpoint := strings.TrimRight(strings.TrimSpace(c.Endpoint), "/")
 	if endpoint == "" {
 		endpoint = "http://127.0.0.1:8080"
 	}
-	p.endpoint = endpoint + "/ingest"
-	p.storeUpstream = c.StoreUpstreamRequest
-	if p.q == nil {
-		p.q = make(chan Record, c.QueueSize)
-		p.wg.Add(1)
-		go p.sender()
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("endpoint must be an HTTP(S) base URL without credentials, query or fragment")
 	}
-	reg := map[string]any{"schema_version": 2, "metadata": map[string]any{"Name": "cpa-session-archive", "Version": Version, "Author": "OneTwo", "GitHubRepository": "https://github.com/linonetwo/cpa-session-archive", "ConfigFields": []any{}}, "capabilities": map[string]any{"request_interceptor": true, "request_lifecycle_plugin": true, "response_interceptor": true, "response_stream_interceptor": true, "management_api": true}}
+	endpoint += "/ingest"
+	if c.SpoolPath == "" {
+		configDir, err := os.UserConfigDir()
+		if err != nil {
+			return nil, fmt.Errorf("locate default spool: %w", err)
+		}
+		c.SpoolPath = filepath.Join(configDir, pluginID, "spool.sqlite")
+	}
+	path, err := filepath.Abs(c.SpoolPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve spool path: %w", err)
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stopped {
+		return nil, errors.New("archive plugin is shut down")
+	}
+	if p.delivery == nil {
+		spool, err := openSpool(path, endpoint, c.SpoolMaxBytes)
+		if err != nil {
+			return nil, fmt.Errorf("open archive spool: %w", err)
+		}
+		usageEndpoint := endpoint + "/usage"
+		usagePath := path + ".usage"
+		usageSpool, err := openSpool(usagePath, usageEndpoint, min(c.SpoolMaxBytes, maxUsageSpoolBytes))
+		if err != nil {
+			_ = spool.db.Close()
+			return nil, fmt.Errorf("open usage spool: %w", err)
+		}
+		p.delivery = startDelivery(spool, path, endpoint, p.client.Transport, timeout)
+		p.usageDelivery = startDelivery(usageSpool, usagePath, usageEndpoint, p.client.Transport, timeout)
+	} else if p.delivery.path != path || p.endpoint != endpoint || p.delivery.spool.maxBytes != c.SpoolMaxBytes {
+		return nil, errors.New("changing endpoint or spool settings requires restarting the archive plugin")
+	} else {
+		p.delivery.timeout.Store(int64(timeout))
+		p.usageDelivery.timeout.Store(int64(timeout))
+	}
+	p.endpoint = endpoint
+	p.client = &http.Client{Timeout: timeout, Transport: p.client.Transport}
+	p.max = c.MaxBodyBytes
+	p.storeUpstream = c.StoreUpstreamRequest
+	reg := map[string]any{"schema_version": 2, "metadata": map[string]any{"Name": "cpa-session-archive", "Version": Version, "Author": "OneTwo", "GitHubRepository": "https://github.com/linonetwo/cpa-session-archive", "ConfigFields": []any{}}, "capabilities": map[string]any{"request_interceptor": true, "request_lifecycle_plugin": true, "response_interceptor": true, "response_stream_interceptor": true, "usage_plugin": true, "management_api": true}}
 	return ok(reg)
 }
 func (p *Plugin) captureRequest(r intercept, afterAuth bool) {
@@ -244,10 +296,14 @@ func (p *Plugin) captureChunk(r intercept) {
 		s.chunks.Write(b)
 	}
 }
-func (p *Plugin) complete(r completion) {
+func (p *Plugin) complete(r completion) error {
+	if r.RequestID == "" {
+		return errors.New("archive completion has no request ID")
+	}
 	p.mu.Lock()
 	s := p.active[r.RequestID]
 	delete(p.active, r.RequestID)
+	delivery := p.delivery
 	p.mu.Unlock()
 	if s == nil {
 		s = &state{Record: Record{RequestID: r.RequestID}}
@@ -278,10 +334,10 @@ func (p *Plugin) complete(r completion) {
 		s.ResponsePreview = extractResponsePreview(s.Response)
 	}
 	addCompletionFacets(&s.Record)
-	select {
-	case p.q <- s.Record:
-	default:
+	if delivery == nil {
+		return errors.New("archive delivery has not been configured")
 	}
+	return delivery.enqueue(s.RequestID, s.Record)
 }
 
 func extractResponsePreview(body []byte) string {
@@ -385,57 +441,18 @@ func addCompletionFacets(rec *Record) {
 		rec.Facets["status.code"] = []string{fmt.Sprint(rec.StatusCode)}
 	}
 }
-func (p *Plugin) sender() {
-	defer p.wg.Done()
-	for {
-		select {
-		case rec := <-p.q:
-			p.sendWithRetry(rec)
-		case <-p.stop:
-			return
-		}
-	}
-}
-
-func (p *Plugin) sendWithRetry(rec Record) {
-	b, _ := json.Marshal(rec)
-	backoff := 250 * time.Millisecond
-	for {
-		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, p.endpoint, bytes.NewReader(b))
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := p.client.Do(req)
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-				return
-			}
-			err = fmt.Errorf("collector returned HTTP %d", resp.StatusCode)
-		}
-		log.Printf("archive delivery failed request_id=%s endpoint=%s: %v; retrying in %s", rec.RequestID, p.endpoint, err, backoff)
-		timer := time.NewTimer(backoff)
-		select {
-		case <-timer.C:
-		case <-p.stop:
-			if !timer.Stop() {
-				<-timer.C
-			}
-			return
-		}
-		if backoff < 30*time.Second {
-			backoff *= 2
-			if backoff > 30*time.Second {
-				backoff = 30 * time.Second
-			}
-		}
-	}
-}
 func (p *Plugin) Shutdown() {
-	select {
-	case <-p.stop:
-	default:
-		close(p.stop)
+	p.mu.Lock()
+	p.stopped = true
+	delivery := p.delivery
+	usageDelivery := p.usageDelivery
+	p.mu.Unlock()
+	if delivery != nil {
+		delivery.close()
 	}
-	p.wg.Wait()
+	if usageDelivery != nil {
+		usageDelivery.close()
+	}
 }
 func limit(b []byte, n int, t *bool) []byte {
 	if len(b) > n {
@@ -922,11 +939,7 @@ func nativeKeyHash(headers http.Header) string {
 	if raw == "" {
 		raw = strings.TrimSpace(headers.Get("X-API-Key"))
 	}
-	if raw == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(raw))
-	return fmt.Sprintf("%x", sum)
+	return clientKeyID(raw)
 }
 
 func sanitizeMeta(m map[string]any) map[string]any {

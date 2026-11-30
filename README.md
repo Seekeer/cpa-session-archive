@@ -146,6 +146,29 @@ nonzero usage. Collection starts when the updated plugin loads.
 Upgrade the collector image before reloading the native plugin. A collector
 without the new ingest endpoint cannot acknowledge the new event type.
 
+#### Usage by inbound API key
+
+The plugin also records which inbound CLIProxyAPI API key made each request.
+It keeps only `client_key_id`, the lowercase SHA-256 hex digest of the key (the
+same value the session archive shows as the native `key_id`). The key itself
+never reaches the outbox, the collector database, logs, or reports. To find
+the ID of a key you hold, run `printf %s "$KEY" | sha256sum`.
+
+Choose the report rows with `group_by`:
+
+- `account` (default): UTC hour, `provider`, `auth_index`, as before.
+- `client_key`: UTC hour and `client_key_id`, across all provider accounts.
+- `account_client`: UTC hour, `provider`, `auth_index` and `client_key_id`.
+
+Add `client_key_id=<id>` to select one key with any grouping. JSON rows and CSV
+columns contain only the dimensions of the chosen grouping. Events with the same
+key from every instance sharing the usage database are summed; add
+`instance=<id>` to see one proxy. Events recorded before this version, or for
+requests CPA did not authenticate with a key, have an empty `client_key_id`.
+The collector adds the column to an existing `usage.sqlite` on startup and
+keeps all earlier events. Upgrade the collector before the plugin: an older
+collector accepts events from the new plugin but drops their key ID.
+
 ## Stable caller identity and key rotation
 
 New CPA key-permission builds attach both a stable `principal_id` and the

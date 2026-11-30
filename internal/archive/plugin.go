@@ -2,7 +2,6 @@ package archive
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -940,11 +939,7 @@ func nativeKeyHash(headers http.Header) string {
 	if raw == "" {
 		raw = strings.TrimSpace(headers.Get("X-API-Key"))
 	}
-	if raw == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(raw))
-	return fmt.Sprintf("%x", sum)
+	return clientKeyID(raw)
 }
 
 func sanitizeMeta(m map[string]any) map[string]any {

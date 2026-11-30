@@ -62,8 +62,21 @@ func (s *server) hourlyUsage(w http.ResponseWriter, r *http.Request) {
 		}
 		until = t.UTC()
 	}
-	index := strings.ToLower(strings.TrimSpace(q.Get("auth_index")))
-	report, err := s.usage.Hourly(r.Context(), until.Add(-time.Duration(hours)*time.Hour), until, index, q.Get("model"), q.Get("instance"))
+	groupBy, err := archive.ParseUsageGroupBy(q.Get("group_by"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	clientKey := strings.ToLower(strings.TrimSpace(q.Get("client_key_id")))
+	if clientKey != "" && !archive.ValidClientKeyID(clientKey) {
+		http.Error(w, "client_key_id must be a SHA-256 hex digest", http.StatusBadRequest)
+		return
+	}
+	report, err := s.usage.Hourly(r.Context(), archive.UsageQuery{
+		Since: until.Add(-time.Duration(hours) * time.Hour), Until: until,
+		AuthIndex: strings.ToLower(strings.TrimSpace(q.Get("auth_index"))), Model: q.Get("model"),
+		Instance: q.Get("instance"), ClientKeyID: clientKey, GroupBy: groupBy,
+	})
 	if err != nil {
 		log.Printf("archive hourly usage report failed: %v", err)
 		http.Error(w, "usage report unavailable", http.StatusInternalServerError)
@@ -73,11 +86,16 @@ func (s *server) hourlyUsage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="usage-hourly.csv"`)
 		writer := csv.NewWriter(w)
-		_ = writer.Write([]string{"hour_utc", "provider", "auth_index", "attempts", "failed_attempts",
+		columns := groupBy.Columns()
+		header := append([]string{"hour_utc"}, columns...)
+		_ = writer.Write(append(header, "attempts", "failed_attempts",
 			"attempts_without_usage", "input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens",
-			"cache_read_tokens", "cache_creation_tokens", "total_tokens"})
+			"cache_read_tokens", "cache_creation_tokens", "total_tokens"))
 		for _, row := range report {
-			values := []string{row.Hour.Format(time.RFC3339), spreadsheetText(row.Provider), row.AuthIndex}
+			values := []string{row.Hour.Format(time.RFC3339)}
+			for _, column := range columns {
+				values = append(values, spreadsheetText(row.Dimension(column)))
+			}
 			for _, count := range []int64{row.Attempts, row.Failed, row.WithoutUsage, row.Input, row.Output,
 				row.Reasoning, row.Cached, row.CacheRead, row.CacheCreation, row.Total} {
 				values = append(values, strconv.FormatInt(count, 10))

@@ -62,11 +62,11 @@ func TestHourlyUsageSeparatesAccountsHoursAndRetries(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &rows); err != nil || recorder.Code != 200 || len(rows) != 3 {
 		t.Fatalf("unexpected report: %d %s", recorder.Code, recorder.Body)
 	}
-	if row := rows[0]; !row.Hour.Equal(utcHour) || row.AuthIndex != first.AuthIndex ||
+	if row := rows[0]; !row.Hour.Equal(utcHour) || *row.AuthIndex != first.AuthIndex || row.ClientKeyID != nil ||
 		row.Attempts != 2 || row.Failed != 1 || row.WithoutUsage != 1 || row.UsageTokens != first.UsageTokens {
 		t.Fatalf("wrong totals: %+v", row)
 	}
-	if rows[1].AuthIndex != other.AuthIndex || !rows[2].Hour.Equal(utcHour.Add(time.Hour)) {
+	if *rows[1].AuthIndex != other.AuthIndex || !rows[2].Hour.Equal(utcHour.Add(time.Hour)) {
 		t.Fatalf("missing account or hour separation: %+v", rows)
 	}
 	recorder = httptest.NewRecorder()

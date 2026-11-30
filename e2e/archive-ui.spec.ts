@@ -182,11 +182,13 @@ test("facets, i18n, deep links, and back navigation remain interactive", async (
   await page.evaluate(() => {
     document.documentElement.lang = "en";
   });
-  await expect(page.getByRole("heading", { name: "Session Archive" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Архив сессий" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply", exact: true })).toBeVisible();
   await page.evaluate(() => {
     document.documentElement.lang = "zh-CN";
   });
-  await expect(page.getByRole("heading", { name: "会话归档" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Архив сессий" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "应用筛选" })).toBeVisible();
 
   await page.goto(
     "/#/sessions/mock-session-long-content/turns/mock-turn-long-content",

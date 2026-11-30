@@ -268,6 +268,9 @@
         display: grid;
         place-items: center;
       }
+      .login[hidden] {
+        display: none;
+      }
       .login > div {
         width: 420px;
       }
@@ -767,6 +770,7 @@
         <header>
           <h1 data-i18n="title">Архив сессий</h1>
           <p class="muted" data-i18n="subtitle"></p>
+          <p id="panelConnectionError" class="error" role="alert" hidden></p>
         </header>
         <div id="cards" class="cards"></div>
         <section class="panel sessions-panel">
@@ -917,7 +921,7 @@
         <pre id="loadingSQL" class="loading-sql"></pre>
       </div>
     </div>
-    <div id="login" class="login">
+    <div id="login" class="login" hidden>
       <div class="panel">
         <h2 data-i18n="connectTitle"></h2>
         <label
@@ -983,6 +987,7 @@
           login: "登录",
           loginHint:
             "若宿主面板勾选了“记住凭证”，本页会自动复用。Manager Server 模式也可在此输入 cpamp_ 管理员 Key；凭证只保存在本页内存中。",
+          panelConnectionFailed: "无法通过管理面板加载归档（{status}）。",
           loginFailed:
             "连接失败（HTTP {status}）。请确认 API Base 与当前面板一致，并使用当前面板的管理员 Key。",
           records: "记录",
@@ -1122,6 +1127,8 @@
           login: "Sign in",
           loginHint:
             "When the host panel remembers credentials, this page reuses them automatically. In Manager Server mode, you can enter the cpamp_ admin key here; it stays in this page's memory only.",
+          panelConnectionFailed:
+            "Could not load the archive through the management panel ({status}).",
           loginFailed:
             "Connection failed (HTTP {status}). Ensure API Base matches the current panel and use its current administrator key.",
           records: "Records",
@@ -1242,6 +1249,9 @@
         if (facets.length) renderFilters();
       }
 
+      var usePanelConnection =
+        parent !== window &&
+        new URLSearchParams(location.search).get("cpa-panel-connection") === "1";
       var session = null,
         facets = [],
         lastDetail = null,
@@ -1479,7 +1489,29 @@
         };
         start();
       }
+      function panelGet(path) {
+        return new Promise(function (resolve, reject) {
+          var channel = new MessageChannel();
+          var timer = setTimeout(function () {
+            channel.port1.close();
+            reject(Error("timeout"));
+          }, 35000);
+          channel.port1.onmessage = function (event) {
+            clearTimeout(timer);
+            channel.port1.close();
+            var reply = event.data;
+            if (reply.status >= 200 && reply.status < 300) resolve(reply.data);
+            else reject(Error(reply.status));
+          };
+          parent.postMessage(
+            { type: "cpa-session-archive:management-get:v1", path: path },
+            location.origin,
+            [channel.port2],
+          );
+        });
+      }
       async function hostApi(path) {
+        if (usePanelConnection) return panelGet(path);
         var response = await fetch(session.base + path, {
           headers: { Authorization: "Bearer " + session.key },
         });
@@ -1577,6 +1609,13 @@
         return (n / 1073741824).toFixed(1) + " GiB";
       }
       async function firstManagementJSON(path) {
+        if (usePanelConnection) {
+          try {
+            return await panelGet(path);
+          } catch (ignore) {
+            return {};
+          }
+        }
         var bases = [location.origin, session.base].filter(
           function (value, index, all) {
             return value && all.indexOf(value) === index;
@@ -1642,7 +1681,7 @@
           ]);
           var st = startup[0];
           facets = startup[1];
-          document.getElementById("login").style.display = "none";
+          document.getElementById("login").hidden = true;
           document.getElementById("cards").innerHTML = [
             [t("storageUsed"), fmt(st.compressed_bytes)],
             ["Session", st.sessions],
@@ -1662,9 +1701,16 @@
           await loadSessions();
           await route();
         } catch (e) {
-          document.getElementById("login").style.display = "grid";
+          var status = e && e.message ? e.message : "unknown";
+          if (usePanelConnection) {
+            var notice = document.getElementById("panelConnectionError");
+            notice.textContent = t("panelConnectionFailed", { status: status });
+            notice.hidden = false;
+            return;
+          }
+          document.getElementById("login").hidden = false;
           document.getElementById("loginError").textContent = t("loginFailed", {
-            status: e && e.message ? e.message : "unknown",
+            status: status,
           });
         }
       }
@@ -2509,17 +2555,7 @@
         try {
           var query = new URLSearchParams({ scope: scope, format: format });
           if (scope === "session") query.set("id", detailSessionID);
-          var response = await fetch(
-            session.base +
-              "/v0/management/plugins/cpa-session-archive/export?" +
-              query,
-            { headers: { Authorization: "Bearer " + session.key } },
-          );
-          if (!response.ok)
-            throw Error(
-              "HTTP " + response.status + ": " + (await response.text()),
-            );
-          var ticket = await response.json(),
+          var ticket = await api("/export?" + query),
             url = new URL(ticket.url, session.base).href;
           var notice = document.getElementById(
             scope === "all" ? "allDownloadNotice" : "downloadNotice",
@@ -3288,11 +3324,7 @@
         goSessions();
       }
       async function route() {
-        if (
-          !session ||
-          document.getElementById("login").style.display !== "none"
-        )
-          return;
+        if (!session || !document.getElementById("login").hidden) return;
         var path = (location.hash || "#/sessions")
           .replace(/^#\/?/, "")
           .split("/")
@@ -3416,10 +3448,7 @@
           })
         ) {
           applyI18n();
-          if (
-            session &&
-            document.getElementById("login").style.display === "none"
-          )
+          if (facets.length && document.getElementById("login").hidden)
             loadSessions();
         }
       }).observe(languageRoot, {
@@ -3427,13 +3456,13 @@
         attributeFilter: ["lang"],
       });
 
-      var a = panelAuth();
-      if (a) {
-        session = a;
-        document.getElementById("base").value = a.base;
+      session = usePanelConnection ? { base: location.origin } : panelAuth();
+      if (session) {
+        document.getElementById("base").value = session.base;
         start();
       } else {
         document.getElementById("base").value = location.origin;
+        document.getElementById("login").hidden = false;
       }
       window.addEventListener("hashchange", function () {
         route().catch(function (e) {

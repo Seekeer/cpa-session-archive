@@ -1,0 +1,90 @@
+import { expect, test } from "@playwright/test";
+
+const resource = "/v0/resource/plugins/cpa-session-archive/index.html";
+const archiveAPI = "/v0/management/plugins/cpa-session-archive";
+const panelPath = "/mock-panel.html";
+
+test("the embedded archive opens sessions and exports through the panel without a key", async ({
+  page,
+}) => {
+  await page.route("**" + panelPath, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en"><body>
+        <iframe id="archive"></iframe>
+        <script>
+          const frame = document.getElementById("archive");
+          addEventListener("message", async (event) => {
+            if (event.source !== frame.contentWindow ||
+                event.data.type !== "cpa-session-archive:management-get:v1") return;
+            const response = await fetch(event.data.path);
+            const data = response.ok ? await response.json() : undefined;
+            event.ports[0].postMessage({ status: response.status, data });
+            event.ports[0].close();
+          });
+          frame.src = "${resource}?cpa-panel-connection=1";
+        </script></body></html>`,
+    }),
+  );
+  const frameRequests: string[] = [];
+  const panelRequests: string[] = [];
+  page.on("request", (request) => {
+    if (!new URL(request.url()).pathname.startsWith(archiveAPI)) return;
+    const requests = request.frame() === page.mainFrame() ? panelRequests : frameRequests;
+    requests.push(new URL(request.url()).pathname);
+  });
+
+  await page.goto(panelPath);
+  const archive = page.frameLocator("#archive");
+  const firstSession = archive.locator("#rows tr").first();
+  await expect(firstSession).toContainText("mock-long-project");
+  await expect(archive.locator("#login")).toBeHidden();
+  await firstSession.click();
+  await expect(archive.locator(".turn-card").first()).toBeVisible();
+  const download = page.waitForEvent("download");
+  await archive.locator("#download").click();
+  expect((await download).suggestedFilename()).toBe(
+    "mock-session-long-content.archive.jsonl",
+  );
+  expect(frameRequests).toEqual([]);
+  expect(panelRequests).toContain(archiveAPI + "/sessions");
+  expect(panelRequests).toContain(archiveAPI + "/export");
+  expect(await page.evaluate(() => localStorage.getItem("cli-proxy-auth"))).toBeNull();
+});
+
+test("a panel request failure appears without offering a second login", async ({ page }) => {
+  await page.route("**" + panelPath, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en"><body>
+        <iframe id="archive"></iframe>
+        <script>
+          addEventListener("message", (event) => {
+            event.ports[0].postMessage({ status: 503 });
+            event.ports[0].close();
+          });
+          document.getElementById("archive").src = "${resource}?cpa-panel-connection=1";
+        </script></body></html>`,
+    }),
+  );
+  await page.goto(panelPath);
+  const archive = page.frameLocator("#archive");
+  await expect(archive.locator("#panelConnectionError")).toContainText("503");
+  await expect(archive.locator("#login")).toBeHidden();
+});
+
+test("opening the archive directly still accepts a management key", async ({ page }) => {
+  await page.route("**" + archiveAPI + "/stats", async (route) => {
+    if (route.request().headers().authorization === "Bearer mock-management-key") {
+      await route.continue();
+    } else {
+      await route.fulfill({ status: 401 });
+    }
+  });
+  await page.goto(resource + "?cpa-panel-connection=1");
+  await expect(page.locator("#login")).toBeVisible();
+  await page.locator("#key").fill("mock-management-key");
+  await page.locator("#login button").click();
+  await expect(page.locator("#rows tr").first()).toContainText("mock-long-project");
+  await expect(page.locator("#login")).toBeHidden();
+});

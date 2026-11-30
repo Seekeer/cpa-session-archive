@@ -146,7 +146,11 @@ function json(response: http.ServerResponse, value: unknown) {
 const server = http.createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1:4173");
   if (url.pathname === "/healthz") return json(response, { ok: true });
-  if (url.pathname === "/" || url.pathname === "/management.html") {
+  if (
+    url.pathname === "/" ||
+    url.pathname === "/management.html" ||
+    url.pathname === "/v0/resource/plugins/cpa-session-archive/index.html"
+  ) {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return response.end(page);
   }

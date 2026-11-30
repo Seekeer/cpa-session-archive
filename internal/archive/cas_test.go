@@ -82,6 +82,22 @@ func TestCompactRetainsIncompleteSSE(t *testing.T) {
 	}
 }
 
+func TestCompactRetainsAdjacentChatCompletionChunks(t *testing.T) {
+	raw := []byte(`{"choices":[{"delta":{"content":"first"}}]}{"choices":[{"delta":{"content":"second"}}]}`)
+	manifest, blobs, err := CompactPayload(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byHash := map[string][]byte{}
+	for _, blob := range blobs {
+		byHash[blob.Hash] = blob.Data
+	}
+	out, err := ExpandPayload(manifest, func(hash string) ([]byte, error) { return byHash[hash], nil })
+	if err != nil || !bytes.Equal(out, raw) {
+		t.Fatalf("out=%s, want %s; err=%v", out, raw, err)
+	}
+}
+
 func TestNestedBlobRefsFindsManifestChildrenOnly(t *testing.T) {
 	refs := nestedBlobRefs([]byte(`{"input":[{"$cpa_blob":"sha256:child","encoding":"utf8"}],"ordinary":"sha256:not-a-ref"}`))
 	if len(refs) != 1 || refs[0] != "sha256:child" {

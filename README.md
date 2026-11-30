@@ -28,12 +28,27 @@ Exports transparently rehydrate the JSON structure, including repeated reference
 
 ## Architecture
 
-    CPA native plugin -> bounded memory queue -> collector -> SQLite WAL + CAS blobs
+    CPA lifecycle completion -> local SQLite outbox -> HTTP -> collector SQLite WAL + CAS blobs
 
-The request path never waits for disk I/O. A full queue or unavailable
-collector does not fail the model request and is retried with bounded
-backpressure. Accepted collector batches wait through transient SQLite locks
-instead of being silently discarded.
+The completion callback commits the captured record to the local outbox.
+Delivery resumes from the outbox after a plugin restart. The sender retries
+until it receives HTTP 204 with `X-CPA-Archive-Commit: sqlite-v1`. The collector
+returns that confirmation after its SQLite transaction commits and handles repeat
+delivery by request ID. An older collector's HTTP 202 leaves the record pending.
+
+Deploy the updated collector before the updated plugin. Older plugins can
+accept the updated collector's HTTP 204. Give each proxy instance its own
+outbox file on a persistent local volume writable by the proxy user. The
+default path is `cpa-session-archive/spool.sqlite` under the proxy user's OS
+config directory. Keep the collector on a private network.
+
+The outbox limit applies to pending record bytes. Allow additional disk space
+for SQLite pages and its journal. If the outbox is full or writing to it
+fails, the plugin reports the request ID and capture error. The proxy continues
+serving traffic. A crash before the completion callback commits can still lose
+an exchange, including an in-progress stream. Drain pending records before
+changing the collector endpoint or moving the outbox. Changes to endpoint,
+outbox path, or size limit require restarting the plugin.
 
 ## Build
 
@@ -65,7 +80,8 @@ plugins:
     cpa-session-archive:
       enabled: true
       endpoint: http://cpa-session-collector:8080
-      queue_size: 64
+      spool_path: /archive-spool/spool.sqlite
+      spool_max_bytes: 1073741824
       max_body_bytes: 67108864
       timeout: 30s
       store_upstream_request: false
@@ -81,6 +97,7 @@ Endpoints:
 
 - GET /healthz
 - GET /readyz
+- POST /ingest (HTTP 204 and commit header after a durable insert or duplicate delivery)
 - GET /v1/stats
 - GET /v1/facets
 - GET /v1/identity-mappings

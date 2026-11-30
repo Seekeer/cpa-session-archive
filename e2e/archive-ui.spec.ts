@@ -17,6 +17,41 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator(".key-pill").first()).toHaveText("长文本测试 Key");
 });
 
+test("token counters and UTC account breakdown use the authenticated hourly report", async ({
+  page,
+}) => {
+  await page.evaluate(() => { document.documentElement.lang = "ru"; });
+  const panel = page.getByRole("region", { name: "Расход токенов" });
+  await expect(panel.locator('[data-usage-total="total_tokens"]')).toHaveText("3,500");
+  await expect(panel.locator('[data-usage-total="cached_tokens"]')).toHaveText("1,600");
+  await expect(panel.getByRole("table")).toBeHidden();
+  await panel.getByText("По часам и аккаунтам").click();
+  const rows = panel.locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().getByRole("cell")).toHaveText([
+    "2026-11-30 10:00", "codex", "test-account-2", "2,300", "2,000", "300",
+    "1,000", "100", "2",
+  ]);
+
+  const hourly = "**/usage/hourly?hours=24";
+  await page.route(hourly, (route) => route.fulfill({ status: 503 }));
+  await panel.getByRole("button", { name: "Обновить" }).click();
+  await expect(panel.getByRole("status")).toContainText("Не удалось загрузить расход токенов");
+  await expect(panel.getByRole("table")).toBeHidden();
+  await expect(page.locator("#rows tr")).toHaveCount(1);
+
+  await page.unroute(hourly);
+  await page.route(hourly, (route) => route.fulfill({ json: [] }));
+  await panel.getByRole("button", { name: "Обновить" }).click();
+  await expect(panel.getByRole("status")).toContainText("За этот период записей о расходе нет");
+  await expect(panel.getByRole("table")).toBeHidden();
+
+  await page.unroute(hourly);
+  await panel.getByRole("button", { name: "Обновить" }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toBeVisible();
+});
+
 test("long previews remain lightweight while turn details expose full content", async ({
   page,
 }) => {
@@ -25,7 +60,7 @@ test("long previews remain lightweight while turn details expose full content", 
     "mock-long-project",
   );
 
-  await page.locator("tbody tr").first().click();
+  await page.locator("#rows tr").first().click();
   await expect(page.locator(".turn-card")).toBeVisible();
   await expect(page.locator(".turn-card")).not.toContainText(
     "END-OF-COMPLETE-USER-COMMAND",
@@ -77,7 +112,7 @@ test("long previews remain lightweight while turn details expose full content", 
 test("system instructions and diagnostics are routed and loaded on demand", async ({
   page,
 }) => {
-  await page.locator("tbody tr").first().click();
+  await page.locator("#rows tr").first().click();
   await page.locator(".turn-card").click();
   await page.locator(".process-step").first().click();
   await page.getByRole("button", { name: "原始请求/响应（排障）" }).click();
@@ -102,7 +137,7 @@ test("system instructions and diagnostics are routed and loaded on demand", asyn
 test("session export exposes a reusable server-streamed JSONL download", async ({
   page,
 }) => {
-  await page.locator("tbody tr").first().click();
+  await page.locator("#rows tr").first().click();
   const sessionDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "下载当前 Session" }).click();
   const downloaded = await sessionDownload;
@@ -137,10 +172,10 @@ test("session export exposes a reusable server-streamed JSONL download", async (
 test("escaped environment context is readable and process content loads lazily", async ({
   page,
 }) => {
-  await expect(page.locator("tbody tr").first()).toContainText(
+  await expect(page.locator("#rows tr").first()).toContainText(
     'calibre 路径 "C:\\Books" 应显示为正常引号',
   );
-  await page.locator("tbody tr").first().click();
+  await page.locator("#rows tr").first().click();
   await expect(page.locator(".turn-card").first()).toContainText(
     "<environment_context>mock cwd</environment_context>",
   );
@@ -175,7 +210,7 @@ test("facets, i18n, deep links, and back navigation remain interactive", async (
   );
   await expect(page.locator("#activeCount")).toHaveText("1");
   await page.getByRole("button", { name: "应用筛选" }).click();
-  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.locator("#rows tr")).toHaveCount(1);
   await page.getByRole("button", { name: "重置" }).click();
   await expect(page.locator("#activeCount")).toHaveText("0");
 
@@ -212,7 +247,7 @@ test("session pagination and loading SQL remain visible and operable", async ({
     }
     await route.continue();
   });
-  await page.locator("tbody tr").first().click();
+  await page.locator("#rows tr").first().click();
   await expect(page.locator("#loading")).toHaveClass(/open/);
   await expect(page.locator("#loadingSQL")).toContainText(
     "SELECT request_id, key_id, summary",

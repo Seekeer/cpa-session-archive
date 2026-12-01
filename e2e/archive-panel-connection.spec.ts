@@ -106,7 +106,7 @@ test("hourly usage remains available when the session query stalls and fails", a
     await expect(archive.locator("#usageRows tr")).toHaveCount(3);
     await archive.locator("#usageKeyFilter").selectOption("ab".repeat(32));
     await expect(archive.locator("#usageRows tr")).toHaveCount(1);
-    await expect(archive.locator("#usageRows")).toContainText("Billing bot");
+    await expect(archive.locator("#usageRows")).toContainText("Mine-new");
     await expect(archive.locator("#login")).toBeHidden();
   } finally {
     releaseSessions();

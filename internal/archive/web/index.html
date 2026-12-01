@@ -1439,6 +1439,7 @@
         facets = [],
         lastDetail = null,
         keyAliases = {},
+        keyCaptions = {},
         principalAliases = {},
         credentialsByPrincipal = {},
         sessionsByID = {},
@@ -1854,8 +1855,21 @@
           if (alias) principalAliases[principal] = alias;
         });
       }
+      async function loadKeyCaptions() {
+        var state = await firstManagementJSON("/v0/management/plugins/cpa-key-auth-policy/state");
+        var keys = state && state.policy && state.policy.keys;
+        if (!Array.isArray(keys)) return;
+        keys.forEach(function (key) {
+          if (key && typeof key.label === "string" && key.label.trim()) {
+            keyCaptions[normalizeKeyHash(key.client_key_id)] = key.label.trim();
+          }
+        });
+        if (tokenUsageRows && tokenUsageRows.length) renderTokenUsage();
+      }
       async function start() {
         try {
+          // Optional captions never delay the archive or token report.
+          void loadKeyCaptions();
           // These independent endpoints previously ran one after another,
           // making the page wait for several management-proxy round trips
           // before the first session row appeared.
@@ -1905,10 +1919,19 @@
       }
       var tokenUsageRows = [];
       function usageKeyLabel(row) {
-        return row.client_key_alias || (row.client_key_id ? keyName(row.client_key_id) : t("usageUnknownKey"));
+        return keyCaptions[normalizeKeyHash(row.client_key_id)] || row.client_key_alias ||
+          (row.client_key_id ? keyName(row.client_key_id) : t("usageUnknownKey"));
       }
       function renderTokenUsage() {
-        var selected = document.getElementById("usageKeyFilter").value;
+        var filter = document.getElementById("usageKeyFilter");
+        Array.from(filter.options).forEach(function (option) {
+          if (!option.value) return;
+          var row = tokenUsageRows.find(function (item) {
+            return (item.client_key_id || "unknown") === option.value;
+          });
+          if (row) option.textContent = usageKeyLabel(row);
+        });
+        var selected = filter.value;
         var rows = tokenUsageRows.filter(function (row) {
           return !selected || (row.client_key_id || "unknown") === selected;
         });
@@ -1958,11 +1981,7 @@
           var keys = new Map();
           rows.forEach(function (row) { keys.set(row.client_key_id || "unknown", row); });
           keys.forEach(function (row, id) {
-            // A short fingerprint disambiguates keys that share an alias.
             var name = usageKeyLabel(row);
-            if (row.client_key_alias || keyAliases[normalizeKeyHash(row.client_key_id)]) {
-              name += " · " + row.client_key_id.slice(0, 12);
-            }
             filter.add(new Option(name, id));
           });
           if (keys.has(selected)) filter.value = selected;

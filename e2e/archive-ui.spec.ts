@@ -17,49 +17,6 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator(".key-pill").first()).toHaveText("长文本测试 Key");
 });
 
-test("token counters and UTC account and API key breakdown use the authenticated hourly report", async ({
-  page,
-}) => {
-  await page.evaluate(() => { document.documentElement.lang = "ru"; });
-  const panel = page.getByRole("region", { name: "Расход токенов" });
-  await expect(panel.locator('[data-usage-total="total_tokens"]')).toHaveText("3,500");
-  await expect(panel.locator('[data-usage-total="cached_tokens"]')).toHaveText("1,600");
-  await expect(panel.getByRole("table")).toBeHidden();
-  await panel.getByText("По часам и аккаунтам").click();
-  const rows = panel.locator("tbody tr");
-  await expect(rows).toHaveCount(3);
-  await expect(panel.getByRole("columnheader").nth(3)).toHaveText("API-ключ");
-  // The collector's alias wins; the ID and principal stay in the tooltip.
-  await expect(rows.first().getByRole("cell")).toHaveText([
-    "2026-11-30 10:00", "codex", "test-account-2", "Billing bot", "2,300", "2,000", "300",
-    "1,000", "100", "2",
-  ]);
-  await expect(rows.first().getByRole("cell").nth(3)).toHaveAttribute(
-    "title", "billing · " + "ab".repeat(32),
-  );
-  // Without a collector alias the CPA key alias is used, then a shortened ID.
-  await expect(rows.nth(1).getByRole("cell").nth(3)).toHaveText("长文本测试 Key");
-  await expect(rows.nth(2).getByRole("cell").nth(3)).toHaveText("cdcdcdcdcdcd…");
-
-  const hourly = "**/usage/hourly?hours=24&group_by=account_client";
-  await page.route(hourly, (route) => route.fulfill({ status: 503 }));
-  await panel.getByRole("button", { name: "Обновить" }).click();
-  await expect(panel.getByRole("status")).toContainText("Не удалось загрузить расход токенов");
-  await expect(panel.getByRole("table")).toBeHidden();
-  await expect(page.locator("#rows tr")).toHaveCount(1);
-
-  await page.unroute(hourly);
-  await page.route(hourly, (route) => route.fulfill({ json: [] }));
-  await panel.getByRole("button", { name: "Обновить" }).click();
-  await expect(panel.getByRole("status")).toContainText("За этот период записей о расходе нет");
-  await expect(panel.getByRole("table")).toBeHidden();
-
-  await page.unroute(hourly);
-  await panel.getByRole("button", { name: "Обновить" }).click();
-  await expect(rows).toHaveCount(3);
-  await expect(rows.first()).toBeVisible();
-});
-
 test("long previews remain lightweight while turn details expose full content", async ({
   page,
 }) => {

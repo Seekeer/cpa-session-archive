@@ -167,25 +167,25 @@ const server = http.createServer((request, response) => {
       response.writeHead(401);
       return response.end();
     }
-    if (url.searchParams.get("hours") !== "24" || url.searchParams.get("group_by") !== "account_client") {
+    if (url.searchParams.get("hours") !== "24" || url.searchParams.get("group_by") !== "client_key") {
       response.writeHead(400);
       return response.end();
     }
     return json(response, [
       {
-        hour_utc: "2026-11-30T08:00:00Z", provider: "codex", auth_index: "test-account-1",
+        hour_utc: "2026-11-30T08:00:00Z",
         client_key_id: "cd".repeat(32), client_key_alias: "", principal_id: "",
         total_tokens: 0, input_tokens: 0, output_tokens: 0,
         cached_tokens: 0, reasoning_tokens: 0, attempts_without_usage: 1,
       },
       {
-        hour_utc: "2026-11-30T09:00:00Z", provider: "codex", auth_index: "test-account-1",
+        hour_utc: "2026-11-30T09:00:00Z",
         client_key_id: "mock-key-hash", client_key_alias: "", principal_id: "",
         total_tokens: 1200, input_tokens: 1000, output_tokens: 200,
         cached_tokens: 600, reasoning_tokens: 80, attempts_without_usage: 0,
       },
       {
-        hour_utc: "2026-11-30T10:00:00Z", provider: "codex", auth_index: "test-account-2",
+        hour_utc: "2026-11-30T10:00:00Z",
         client_key_id: "ab".repeat(32), client_key_alias: "Billing bot", principal_id: "billing",
         total_tokens: 2300, input_tokens: 2000, output_tokens: 300,
         cached_tokens: 1000, reasoning_tokens: 100, attempts_without_usage: 2,

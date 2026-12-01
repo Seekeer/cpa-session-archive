@@ -420,6 +420,16 @@
         gap: 10px;
         margin: 14px 0;
       }
+      .usage-filter {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .usage-filter select {
+        max-width: 100%;
+        min-width: 180px;
+      }
       .usage-totals dd {
         margin: 4px 0 0;
         font-size: 20px;
@@ -441,8 +451,8 @@
         top: 0;
         background: #f5f6f8;
       }
-      .usage-details td:nth-child(n + 5),
-      .usage-details th:nth-child(n + 5) {
+      .usage-details td:nth-child(n + 3),
+      .usage-details th:nth-child(n + 3) {
         text-align: right;
         font-variant-numeric: tabular-nums;
       }
@@ -828,6 +838,10 @@
             ></button>
           </div>
           <p class="muted" data-i18n="usageScope"></p>
+          <label class="usage-filter">
+            <span data-i18n="usageClientKey"></span>
+            <select id="usageKeyFilter" onchange="renderTokenUsage()" disabled></select>
+          </label>
           <div role="status">
             <p id="usageLoading" class="muted" data-i18n="usageLoading" hidden></p>
             <p id="usageEmpty" class="muted" data-i18n="usageEmpty" hidden></p>
@@ -856,7 +870,7 @@
                 <dd data-usage-total="reasoning_tokens"></dd>
               </div>
             </dl>
-            <details class="usage-details">
+            <details class="usage-details" open>
               <summary data-i18n="usageByHour"></summary>
               <p class="muted" data-i18n="usageExplanation"></p>
               <div class="table-wrap">
@@ -864,8 +878,6 @@
                   <thead>
                     <tr>
                       <th scope="col" data-i18n="usageHour"></th>
-                      <th scope="col" data-i18n="usageProvider"></th>
-                      <th scope="col" data-i18n="usageAccount"></th>
                       <th scope="col" data-i18n="usageClientKey"></th>
                       <th scope="col" data-i18n="usageTotal"></th>
                       <th scope="col" data-i18n="usageInput"></th>
@@ -1098,7 +1110,9 @@
           usageOutput: "输出",
           usageCached: "缓存",
           usageReasoning: "推理",
-          usageByHour: "按小时和账号查看",
+          usageByHour: "按小时和 API 密钥查看（汇总所有账号）",
+          usageAllKeys: "所有 API 密钥",
+          usageUnknownKey: "未归属的历史用量",
           usageExplanation: "缓存和推理 Token 可能已计入其他列。",
           usageHour: "小时（UTC）",
           usageProvider: "提供方",
@@ -1256,7 +1270,9 @@
           usageOutput: "Output",
           usageCached: "Cached",
           usageReasoning: "Reasoning",
-          usageByHour: "Breakdown by hour and account",
+          usageByHour: "By hour and API key (all accounts combined)",
+          usageAllKeys: "All API keys",
+          usageUnknownKey: "Unattributed historical usage",
           usageExplanation: "Cached and reasoning tokens may already be counted in other columns.",
           usageHour: "Hour (UTC)",
           usageProvider: "Provider",
@@ -1372,7 +1388,9 @@
           usageOutput: "Выходные",
           usageCached: "Кешированные",
           usageReasoning: "Токены рассуждения",
-          usageByHour: "По часам и аккаунтам",
+          usageByHour: "По часам и API-ключам — сумма по всем аккаунтам",
+          usageAllKeys: "Все API-ключи",
+          usageUnknownKey: "Исторический расход без привязки к ключу",
           usageExplanation: "Кешированные токены и токены рассуждения могут уже входить в другие столбцы.",
           usageHour: "Час (UTC)",
           usageProvider: "Провайдер",
@@ -1883,6 +1901,35 @@
           });
         }
       }
+      var tokenUsageRows = [];
+      function usageKeyLabel(row) {
+        return row.client_key_alias || (row.client_key_id ? keyName(row.client_key_id) : t("usageUnknownKey"));
+      }
+      function renderTokenUsage() {
+        var selected = document.getElementById("usageKeyFilter").value;
+        var rows = tokenUsageRows.filter(function (row) {
+          return !selected || (row.client_key_id || "unknown") === selected;
+        });
+        var number = new Intl.NumberFormat(),
+          totals = document.querySelectorAll("[data-usage-total]"),
+          fields = Array.from(totals, function (node) { return node.dataset.usageTotal; }),
+          sums = fields.map(function () { return 0; }),
+          body = document.createDocumentFragment();
+        rows.forEach(function (row) {
+          var tr = document.createElement("tr");
+          var values = fields.map(function (field, index) {
+            sums[index] += row[field];
+            return number.format(row[field]);
+          });
+          var cells = [row.hour_utc.slice(0, 16).replace("T", " "), usageKeyLabel(row)]
+            .concat(values, number.format(row.attempts_without_usage));
+          cells.forEach(function (value) { tr.insertCell().textContent = value; });
+          tr.cells[1].title = [row.principal_id, row.client_key_id].filter(Boolean).join(" · ");
+          body.append(tr);
+        });
+        totals.forEach(function (node, index) { node.textContent = number.format(sums[index]); });
+        document.getElementById("usageRows").replaceChildren(body);
+      }
       async function loadTokenUsage() {
         var refresh = document.getElementById("usageRefresh"),
           loading = document.getElementById("usageLoading"),
@@ -1890,57 +1937,40 @@
           error = document.getElementById("usageError"),
           report = document.getElementById("usageReport");
         refresh.disabled = true;
+        document.getElementById("usageKeyFilter").disabled = true;
         loading.hidden = false;
         empty.hidden = error.hidden = report.hidden = true;
         try {
-          var rows = await api("/usage/hourly?hours=24&group_by=account_client");
+          var rows = await api("/usage/hourly?hours=24&group_by=client_key");
           if (!Array.isArray(rows)) throw Error("Invalid hourly usage report");
           if (!rows.length) {
             empty.hidden = false;
             return;
           }
-          var number = new Intl.NumberFormat(),
-            totals = document.querySelectorAll("[data-usage-total]"),
-            fields = Array.from(totals, function (node) {
-              return node.dataset.usageTotal;
-            }),
-            sums = fields.map(function () {
-              return 0;
-            }),
-            body = document.createDocumentFragment();
           rows.sort(function (a, b) {
-            return b.hour_utc.localeCompare(a.hour_utc);
+            return b.hour_utc.localeCompare(a.hour_utc) || usageKeyLabel(a).localeCompare(usageKeyLabel(b));
           });
-          rows.forEach(function (row) {
-            var tr = document.createElement("tr"),
-              values = fields.map(function (field, index) {
-                sums[index] += row[field];
-                return number.format(row[field]);
-              });
-            var cells = [
-              row.hour_utc.slice(0, 16).replace("T", " "),
-              row.provider,
-              row.auth_index || "—",
-              row.client_key_alias || keyName(row.client_key_id),
-            ].concat(values, number.format(row.attempts_without_usage));
-            cells.forEach(function (value) {
-              tr.insertCell().textContent = value;
-            });
-            // The key cell names the key; its ID and principal stay one hover away.
-            tr.cells[3].title = [row.principal_id, row.client_key_id]
-              .filter(Boolean)
-              .join(" · ");
-            body.append(tr);
+          tokenUsageRows = rows;
+          var filter = document.getElementById("usageKeyFilter"), selected = filter.value;
+          filter.replaceChildren(new Option(t("usageAllKeys"), ""));
+          var keys = new Map();
+          rows.forEach(function (row) { keys.set(row.client_key_id || "unknown", row); });
+          keys.forEach(function (row, id) {
+            // A short fingerprint disambiguates keys that share an alias.
+            var name = usageKeyLabel(row);
+            if (row.client_key_alias || keyAliases[normalizeKeyHash(row.client_key_id)]) {
+              name += " · " + row.client_key_id.slice(0, 12);
+            }
+            filter.add(new Option(name, id));
           });
-          totals.forEach(function (node, index) {
-            node.textContent = number.format(sums[index]);
-          });
-          document.getElementById("usageRows").replaceChildren(body);
+          if (keys.has(selected)) filter.value = selected;
+          renderTokenUsage();
           report.hidden = false;
         } catch (e) {
           error.hidden = false;
         } finally {
           refresh.disabled = false;
+          document.getElementById("usageKeyFilter").disabled = report.hidden;
           loading.hidden = true;
         }
       }

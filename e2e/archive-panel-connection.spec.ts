@@ -88,3 +88,34 @@ test("opening the archive directly still accepts a management key", async ({ pag
   await expect(page.locator("#rows tr").first()).toContainText("mock-long-project");
   await expect(page.locator("#login")).toBeHidden();
 });
+
+for (const format of ["v1", "v2"] as const) {
+  test(`opening the archive reuses the panel's ${format}-obfuscated login`, async ({ page }) => {
+    await page.addInitScript((format) => {
+      const json = JSON.stringify({
+        state: { apiBase: location.origin, managementKey: "mock-management-key" },
+      });
+      // Same obfuscation as the CPA management panel: v2 is keyed by the host, v1 also by the UA.
+      const salt = new TextEncoder().encode(
+        "cli-proxy-api-webui::secure-storage|" +
+          location.host +
+          (format === "v1" ? "|" + navigator.userAgent : ""),
+      );
+      let bin = "";
+      new TextEncoder().encode(json).forEach((byte, i) => {
+        bin += String.fromCharCode(byte ^ salt[i % salt.length]);
+      });
+      localStorage.setItem("cli-proxy-auth", "enc::" + format + "::" + btoa(bin));
+    }, format);
+    await page.route("**" + archiveAPI + "/stats", async (route) => {
+      if (route.request().headers().authorization === "Bearer mock-management-key") {
+        await route.continue();
+      } else {
+        await route.fulfill({ status: 401 });
+      }
+    });
+    await page.goto(resource);
+    await expect(page.locator("#rows tr").first()).toContainText("mock-long-project");
+    await expect(page.locator("#login")).toBeHidden();
+  });
+}

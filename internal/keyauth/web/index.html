@@ -251,10 +251,12 @@ function panelAuth() {
   try {
     var raw = localStorage.getItem("cli-proxy-auth");
     if (!raw) return null;
-    if (raw.indexOf("enc::v1::") === 0) {
+    // enc::v2:: (current panels) is keyed by the host, enc::v1:: (older panels) also by the UA.
+    var legacy = raw.indexOf("enc::v1::") === 0;
+    if (legacy || raw.indexOf("enc::v2::") === 0) {
       var bin = atob(raw.slice(9)), b = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-      var kb = new TextEncoder().encode("cli-proxy-api-webui::secure-storage|" + location.host + "|" + navigator.userAgent);
+      var kb = new TextEncoder().encode("cli-proxy-api-webui::secure-storage|" + location.host + (legacy ? "|" + navigator.userAgent : ""));
       raw = new TextDecoder().decode(xor(b, kb));
     }
     var x = JSON.parse(raw), s = x.state || x;

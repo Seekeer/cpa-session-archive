@@ -28,7 +28,9 @@ function stateFor(policy: Policy) {
   };
 }
 
-async function openPage(page: Page, conflict = false) {
+type StoredLogin = "plain" | "v1" | "v2";
+
+async function openPage(page: Page, conflict = false, login: StoredLogin = "plain") {
   let policy: Policy = {
     version: 1,
     revision: 3,
@@ -42,9 +44,17 @@ async function openPage(page: Page, conflict = false) {
     const body = request.postData();
     if (body) sentBodies.push(body);
   });
-  await page.addInitScript((key) => {
-    localStorage.setItem("cli-proxy-auth", JSON.stringify({ state: { apiBase: location.origin, managementKey: key } }));
-  }, managementKey);
+  await page.addInitScript(({ key, format }) => {
+    const json = JSON.stringify({ state: { apiBase: location.origin, managementKey: key } });
+    if (format === "plain") return localStorage.setItem("cli-proxy-auth", json);
+    // Same obfuscation as the CPA management panel: v2 is keyed by the host, v1 also by the UA.
+    const salt = new TextEncoder().encode(
+      "cli-proxy-api-webui::secure-storage|" + location.host + (format === "v1" ? "|" + navigator.userAgent : ""),
+    );
+    let bin = "";
+    new TextEncoder().encode(json).forEach((byte, i) => { bin += String.fromCharCode(byte ^ salt[i % salt.length]); });
+    localStorage.setItem("cli-proxy-auth", "enc::" + format + "::" + btoa(bin));
+  }, { key: managementKey, format: login });
   await page.route("**" + resource, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHTML }));
   await page.route("**/v0/management/api-key-aliases", (route) =>
     route.fulfill({ json: { items: [{ apiKeyHash: team, alias: "Team CLI" }] } }),
@@ -98,6 +108,14 @@ test("a key is limited to the selected auth files and only digests are saved", a
     revision: 3,
   });
 });
+
+for (const login of ["v1", "v2"] as const) {
+  test(`the panel's ${login}-obfuscated login is reused without asking for a key`, async ({ page }) => {
+    await openPage(page, false, login);
+    await expect(page.locator(`.key[data-id="${billing}"]`)).toContainText("Billing bot");
+    await expect(page.locator("#login")).toBeHidden();
+  });
+}
 
 test("a pasted key is hashed in the browser and never sent", async ({ page }) => {
   const { puts, sentBodies } = await openPage(page);

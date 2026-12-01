@@ -162,6 +162,11 @@ const server = http.createServer((request, response) => {
     });
   }
   const prefix = "/v0/management/plugins/cpa-session-archive";
+  if (url.pathname === "/v0/management/plugins/cpa-key-auth-policy/state") {
+    return json(response, { policy: { keys: [
+      { client_key_id: "ab".repeat(32), label: "Mine-new" },
+    ] } });
+  }
   if (url.pathname === prefix + "/usage/hourly") {
     if (request.headers.authorization !== "Bearer mock-management-key") {
       response.writeHead(401);

@@ -136,8 +136,10 @@ The archive page shows one row per UTC hour and inbound API key, summed across
 all provider accounts and proxies. The table is expanded by default. Select an
 API key to filter both the rows and the total counters; refreshing preserves the
 selection while that key remains in the reporting window. Configured key aliases
-are shown instead of fingerprints, with the full ID in the tooltip. The filter
-adds a short fingerprint to aliases so equally named keys can be distinguished.
+are shown instead of fingerprints, with the full ID in the tooltip. Captions
+configured in Key Access take precedence over archive aliases in the table and
+filter. Fingerprints are not appended to captions. Unnamed keys retain a short
+ID fallback.
 
 Use the existing CLIProxyAPI management key with
 `GET /v0/management/plugins/cpa-session-archive/usage/hourly?hours=24`.

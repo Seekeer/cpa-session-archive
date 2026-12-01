@@ -30,6 +30,11 @@ Exports transparently rehydrate the JSON structure, including repeated reference
 
     CPA lifecycle completion -> local SQLite outbox -> HTTP -> collector SQLite WAL + CAS blobs
 
+The native plugin uses CPA plugin schema 5. Request hooks capture the original
+and optional upstream request once; streaming callbacks capture only each new
+response chunk. CPA does not resend complete request bodies or chunk history on
+every payload chunk. Use a CPA host that supports plugin schema 5 or newer.
+
 The completion callback commits the captured record to the local outbox.
 Delivery resumes from the outbox after a plugin restart. The sender retries
 until it receives HTTP 204 with `X-CPA-Archive-Commit: sqlite-v1`. The collector

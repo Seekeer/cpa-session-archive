@@ -1883,10 +1883,12 @@
             })
             .join("");
           renderFilters();
+          // Usage is independent of session browsing: a slow or failed session
+          // query must not prevent the hourly report from appearing.
+          document.getElementById("usagePanel").hidden = false;
+          void loadTokenUsage();
           await loadSessions();
           await route();
-          document.getElementById("usagePanel").hidden = false;
-          loadTokenUsage();
         } catch (e) {
           var status = e && e.message ? e.message : "unknown";
           if (usePanelConnection) {

@@ -73,6 +73,46 @@ test("a panel request failure appears without offering a second login", async ({
   await expect(archive.locator("#login")).toBeHidden();
 });
 
+test("hourly usage remains available when the session query stalls and fails", async ({ page }) => {
+  let releaseSessions!: () => void;
+  const pendingSessions = new Promise<void>((resolve) => { releaseSessions = resolve; });
+  await page.route("**" + archiveAPI + "/sessions?**", async (route) => {
+    await pendingSessions;
+    await route.fulfill({ status: 502 });
+  });
+  await page.route("**" + panelPath, (route) => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><html lang="en"><body>
+      <iframe id="archive"></iframe>
+      <script>
+        addEventListener("message", async (event) => {
+          const response = await fetch(event.data.path, {
+            headers: { Authorization: "Bearer mock-management-key" }
+          });
+          const data = response.ok ? await response.json() : undefined;
+          event.ports[0].postMessage({ status: response.status, data });
+          event.ports[0].close();
+        });
+        document.getElementById("archive").src = "${resource}?cpa-panel-connection=1";
+      </script></body></html>`,
+  }));
+  try {
+    await page.goto(panelPath);
+    const archive = page.frameLocator("#archive");
+    await expect(archive.locator("#usagePanel")).toBeVisible();
+    await expect(archive.locator("#usageRows tr")).toHaveCount(3);
+    releaseSessions();
+    await expect(archive.locator("#panelConnectionError")).toContainText("502");
+    await expect(archive.locator("#usageRows tr")).toHaveCount(3);
+    await archive.locator("#usageKeyFilter").selectOption("ab".repeat(32));
+    await expect(archive.locator("#usageRows tr")).toHaveCount(1);
+    await expect(archive.locator("#usageRows")).toContainText("Billing bot");
+    await expect(archive.locator("#login")).toBeHidden();
+  } finally {
+    releaseSessions();
+  }
+});
+
 test("opening the archive directly still accepts a management key", async ({ page }) => {
   await page.route("**" + archiveAPI + "/stats", async (route) => {
     if (route.request().headers().authorization === "Bearer mock-management-key") {

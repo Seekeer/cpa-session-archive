@@ -154,7 +154,7 @@ func TestManagementPageContract(t *testing.T) {
 		"function sha256Hex",
 		"/v0/management/api-key-aliases",
 		"/v0/management/plugins/cpa-session-archive/identity-mappings",
-		"cpa-session-archive:management-get:v1",
+		"cpa-key-auth-policy:management-request:v1",
 		"body.revision = server.policy.revision",
 		"Доступ API-ключей к auth-файлам",
 		"API key access to auth files",

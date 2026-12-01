@@ -202,7 +202,9 @@ func (p *Plugin) configure(raw []byte) ([]byte, error) {
 	p.client = &http.Client{Timeout: timeout, Transport: p.client.Transport}
 	p.max = c.MaxBodyBytes
 	p.storeUpstream = c.StoreUpstreamRequest
-	reg := map[string]any{"schema_version": 2, "metadata": map[string]any{"Name": "cpa-session-archive", "Version": Version, "Author": "OneTwo", "GitHubRepository": "https://github.com/linonetwo/cpa-session-archive", "ConfigFields": []any{}}, "capabilities": map[string]any{"request_interceptor": true, "request_lifecycle_plugin": true, "response_interceptor": true, "response_stream_interceptor": true, "usage_plugin": true, "management_api": true}}
+	// Request hooks capture the prompt once. Schema 5 keeps full request bodies
+	// and chunk history out of each subsequent streaming callback.
+	reg := map[string]any{"schema_version": 5, "metadata": map[string]any{"Name": "cpa-session-archive", "Version": Version, "Author": "OneTwo", "GitHubRepository": "https://github.com/linonetwo/cpa-session-archive", "ConfigFields": []any{}}, "capabilities": map[string]any{"request_interceptor": true, "request_lifecycle_plugin": true, "response_interceptor": true, "response_stream_interceptor": true, "usage_plugin": true, "management_api": true}}
 	return ok(reg)
 }
 func (p *Plugin) captureRequest(r intercept, afterAuth bool) {

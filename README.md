@@ -121,6 +121,17 @@ Endpoints:
 
 ### Hourly token usage
 
+Both plugin pages reuse the authenticated management panel session, including
+Key Access policy saves. The panel bridge permits only each plugin's declared
+read operations and the Key Access policy write; it never sends the management
+key into the iframe. Opening a plugin directly still supports manual sign-in.
+
+The pages display complete currently configured inbound API keys by reading
+`/v8/management/config/access/api-keys` and matching their SHA-256 IDs in page
+memory. These values are not written to plugin policy, browser storage, archive
+payloads, or usage events. Historical keys no longer in configuration cannot be
+recovered from their hashes and retain an ID or alias fallback.
+
 The archive page shows one row per UTC hour and inbound API key, summed across
 all provider accounts and proxies. The table is expanded by default. Select an
 API key to filter both the rows and the total counters; refreshing preserves the

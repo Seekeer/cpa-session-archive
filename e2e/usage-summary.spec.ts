@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -20,7 +21,7 @@ test("API key summary is visible and filtering updates rows and totals", async (
   ]);
   await expect(rows.first().locator("td").nth(1)).toHaveAttribute("title", "billing · " + "ab".repeat(32));
   await expect(rows.nth(1).locator("td").nth(1)).toContainText("Key");
-  await expect(rows.nth(2).locator("td").nth(1)).toHaveText("cdcdcdcdcdcd…");
+  await expect(rows.nth(2).locator("td").nth(1)).toHaveText("cd".repeat(32));
   await expect(panel.locator('[data-usage-total="total_tokens"]')).toHaveText("3,500");
   await panel.locator("#usageKeyFilter").selectOption("ab".repeat(32));
   await expect(rows).toHaveCount(1);
@@ -52,4 +53,28 @@ test("failed and empty reports leave sessions usable and recover on refresh", as
   await panel.locator("#usageRefresh").click();
   await expect(panel.locator("#usageRows tr")).toHaveCount(3);
   await expect(panel.locator("#usageKeyFilter")).toBeEnabled();
+});
+
+test("the full configured API key is shown in usage rows and filters without persistence", async ({ page }) => {
+  const key = "sk-e2e-full-<api>-key";
+  const id = createHash("sha256").update(key).digest("hex");
+  await page.route("**/v8/management/config/access/api-keys", (route) => route.fulfill({ json: [key] }));
+  await page.route("**/cpa-session-archive/sessions?**", (route) => route.fulfill({ json: [{
+    session_id: "full-key-session", key_id: id, requests: 1,
+    last_at: "2026-11-30T10:00:00Z"
+  }] }));
+  await page.route("**/usage/hourly?hours=24&group_by=client_key", (route) => route.fulfill({ json: [{
+    hour_utc: "2026-11-30T10:00:00Z", client_key_id: id, client_key_alias: "Fixture",
+    total_tokens: 1200, input_tokens: 1000, output_tokens: 200, cached_tokens: 600,
+    reasoning_tokens: 80, attempts_without_usage: 0
+  }] }));
+  await page.reload();
+  await expect(page.locator("#usageRows tr")).toHaveCount(1);
+  await expect(page.locator("#usageRows td").nth(1)).toHaveText("Fixture · " + key);
+  await expect(page.locator("#rows .key-pill")).toHaveText(key);
+  await expect(page.locator("#rows .key-pill")).toHaveCSS("white-space", "normal");
+  await page.locator("#usageKeyFilter").selectOption(id);
+  await expect(page.locator("#usageKeyFilter option:checked")).toHaveText("Fixture · " + key);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(key);
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(key);
 });

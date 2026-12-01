@@ -163,7 +163,7 @@ var I18N = {
     exportTitle: "Экспорт правил", exportNote: "Здесь нет сырых ключей, только их SHA-256. Этот JSON можно импортировать на другом инстансе.",
     importTitle: "Импорт правил", importNote: "Вставьте экспорт с другого инстанса. Правила заменят текущие после сохранения; auth-файлы, которых здесь нет, будут видны как «не найден».",
     importInvalid: "Это не экспорт правил: ", close: "Закрыть", apply: "Применить",
-    loginTitle: "Вход в management API CPA", apiBase: "Адрес CPA", managementKey: "Management key", signIn: "Войти", loginFailed: "Не удалось войти: ",
+    apiKeyValue: "API-ключ", loginTitle: "Вход в management API CPA", apiBase: "Адрес CPA", managementKey: "Management key", signIn: "Войти", loginFailed: "Не удалось войти: ",
     authsError: "Не удалось получить список auth-файлов из CPA: ", conflict: "Правила изменили в другом окне. Нажмите «Обновить» и повторите изменения.",
     saveFailed: "Не удалось сохранить: ", loadFailed: "Не удалось загрузить состояние плагина: ", confirmReload: "Несохранённые изменения пропадут. Обновить?",
     instance: "Инстанс ", authCount: " · auth-файлов в CPA: ", savedAt: " · правила сохранены ", ago: " назад", justNow: "только что",
@@ -192,7 +192,7 @@ var I18N = {
     exportTitle: "Export rules", exportNote: "No raw keys here, only their SHA-256. Import this JSON on another instance.",
     importTitle: "Import rules", importNote: "Paste an export from another instance. It replaces the current rules once you save; auth files missing here show as not found.",
     importInvalid: "Not a rules export: ", close: "Close", apply: "Apply",
-    loginTitle: "Sign in to the CPA management API", apiBase: "CPA address", managementKey: "Management key", signIn: "Sign in", loginFailed: "Sign-in failed: ",
+    apiKeyValue: "API key", loginTitle: "Sign in to the CPA management API", apiBase: "CPA address", managementKey: "Management key", signIn: "Sign in", loginFailed: "Sign-in failed: ",
     authsError: "Couldn't read the auth file list from CPA: ", conflict: "The rules changed in another window. Reload and make your changes again.",
     saveFailed: "Couldn't save: ", loadFailed: "Couldn't load the plugin state: ", confirmReload: "Unsaved changes will be lost. Reload?",
     instance: "Instance ", authCount: " · auth files in CPA: ", savedAt: " · rules saved ", ago: " ago", justNow: "just now",
@@ -264,21 +264,21 @@ function panelAuth() {
   } catch (e) {}
   return null;
 }
-function panelGet(path) {
+function panelRequest(method, path, body) {
   return new Promise(function (resolve, reject) {
     var channel = new MessageChannel();
     var timer = setTimeout(function () { channel.port1.close(); reject(Error("timeout")); }, 35000);
     channel.port1.onmessage = function (event) {
       clearTimeout(timer); channel.port1.close();
       var reply = event.data;
-      if (reply.status >= 200 && reply.status < 300) resolve(reply.data); else reject(Error(reply.status));
+      if (reply.status >= 200 && reply.status < 300) resolve(reply.data); else reject(HttpError(reply.status, reply.data));
     };
-    parent.postMessage({ type: "cpa-session-archive:management-get:v1", path: path }, location.origin, [channel.port2]);
+    parent.postMessage({ type: "cpa-key-auth-policy:management-request:v1", method: method, path: path, body: body }, location.origin, [channel.port2]);
   });
 }
 function HttpError(status, body) { var e = Error((body && body.error) || String(status)); e.status = status; e.body = body; return e; }
 async function request(method, path, body) {
-  if (method === "GET" && usePanelConnection && !(session && session.key)) return panelGet(path);
+  if (usePanelConnection) return panelRequest(method, path, body);
   if (!session || !session.key) {
     var stored = panelAuth();
     if (stored) session = stored; else throw HttpError(401, { error: "management key required" });
@@ -298,6 +298,7 @@ var server = null;          // last state from the plugin
 var saved = null;           // canonical saved policy {default, keys:{id:{label,mode,auths}}}
 var draft = null;           // the same shape, edited in place
 var aliases = {};           // client_key_id -> alias from CPA or the session archive
+var clientKeys = {};        // current API keys, in page memory only
 var selected = "";
 var authFilter = "";
 var pendingSave = false;
@@ -342,6 +343,7 @@ function allKeyIDs() {
   Object.keys(draft.keys).forEach(function (id) { ids[id] = 1; });
   Object.keys(seenMap()).forEach(function (id) { ids[id] = 1; });
   Object.keys(aliases).forEach(function (id) { ids[id] = 1; });
+  Object.keys(clientKeys).forEach(function (id) { ids[id] = 1; });
   return Object.keys(ids).sort(function (a, b) {
     var na = keyName(a).toLowerCase(), nb = keyName(b).toLowerCase();
     if (!na !== !nb) return na ? -1 : 1;
@@ -407,10 +409,10 @@ function renderKeys() {
   var ids = allKeyIDs();
   var html = ids.map(function (id) {
     var name = keyName(id);
-    if (q && (name + " " + id).toLowerCase().indexOf(q) < 0) return "";
+    if (q && (name + " " + id + " " + (clientKeys[id] || "")).toLowerCase().indexOf(q) < 0) return "";
     return '<div class="key' + (id === selected ? " sel" : "") + '" data-id="' + id + '">' +
       '<div class="row between"><span class="name' + (name ? "" : " unnamed") + '">' + esc(name || t("unnamed")) + "</span>" + chip(id) + "</div>" +
-      '<div class="row between"><span class="mono">' + id.slice(0, 12) + '…</span><span class="muted" style="font-size:12px">' + esc(seen[id] ? ago(seen[id]) : "") + "</span></div>" +
+      '<div class="mono" style="overflow-wrap:anywhere">' + esc(clientKeys[id] || id) + '</div><div class="muted" style="font-size:12px">' + esc(seen[id] ? ago(seen[id]) : "") + "</div>" +
       (isDirtyKey(id) ? '<div class="dirty">' + esc(t("notSaved")) + "</div>" : "") + "</div>";
   }).join("");
   document.getElementById("keyList").innerHTML = html || '<div class="empty">' + esc(t("noKeys")) + "</div>";
@@ -450,7 +452,8 @@ function renderDetail() {
   };
   el.innerHTML =
     '<div><input type="text" id="labelInput" value="' + esc(rule.label) + '" placeholder="' + esc(aliases[selected] || t("labelPlaceholder")) + '" style="font-size:16px;font-weight:600;width:min(360px,100%)">' +
-    '<div class="mono" style="margin-top:6px">client_key_id ' + selected + ' <button class="ghost" id="copyId">' + esc(t("copy")) + "</button></div>" +
+    (clientKeys[selected] ? '<div class="mono" style="margin-top:6px;overflow-wrap:anywhere">' + esc(t("apiKeyValue")) + ': ' + esc(clientKeys[selected]) + '</div>' : '') +
+    '<div class="mono" style="margin-top:6px;overflow-wrap:anywhere">client_key_id ' + selected + ' <button class="ghost" id="copyId">' + esc(t("copy")) + "</button></div>" +
     '<div class="muted" style="font-size:12px">' + esc(t("lastSeen")) + esc(seen ? localTime(seen) + " (" + ago(seen) + ")" : t("never")) + "</div></div>" +
     '<div class="row wrapflex" style="gap:18px;margin:16px 0 8px">' + radio("default", t("modeDefault")) + radio("all", t("modeAll")) + radio("only", t("modeOnly")) + "</div>" +
     '<div class="row between wrapflex"><input type="text" id="authFilter" placeholder="' + esc(t("filterAuths")) + '" value="' + esc(authFilter) + '" style="width:min(360px,100%)">' +
@@ -472,12 +475,17 @@ function renderBar() {
 async function loadAliases() {
   var results = await Promise.all([
     optional("/v0/management/api-key-aliases"),
-    optional("/v0/management/plugins/cpa-session-archive/identity-mappings")
+    optional("/v0/management/plugins/cpa-session-archive/identity-mappings"),
+    optional("/v8/management/config/access/api-keys")
   ]);
   var out = {};
   (results[1].mappings || []).forEach(function (m) { var id = normalizeID(m.credential_hash); if (id && m.alias) out[id] = m.alias; });
   (results[0].items || []).forEach(function (item) { var id = normalizeID(item.apiKeyHash || item.api_key_hash); if (id && item.alias) out[id] = item.alias; });
   aliases = out;
+  clientKeys = {};
+  if (Array.isArray(results[2])) results[2].forEach(function (key) {
+    if (typeof key === "string" && key) clientKeys[sha256Hex(key.trim())] = key;
+  });
 }
 function adopt(state) {
   server = state;
@@ -502,7 +510,7 @@ async function save() {
     render();
     statusLine = t("saved"); renderBar(); statusLine = "";
   } catch (e) {
-    if (e.status === 401 && !session) {
+    if (e.status === 401 && !session && !usePanelConnection) {
       // Panel connections are read-only; ask for the key and keep the draft.
       pendingSave = true; statusLine = ""; renderBar(); showLogin(); return;
     }
@@ -639,7 +647,7 @@ function showLogin(message) {
   document.getElementById("loginError").textContent = message || "";
 }
 function loadError(e) {
-  if (e.status === 401 || e.status === 403) { showLogin(e.status === 403 ? t("loginFailed") + e.message : ""); return; }
+  if (!usePanelConnection && (e.status === 401 || e.status === 403)) { showLogin(e.status === 403 ? t("loginFailed") + e.message : ""); return; }
   document.getElementById("app").classList.remove("hidden");
   document.getElementById("subtitle").textContent = t("loadFailed") + e.message;
 }

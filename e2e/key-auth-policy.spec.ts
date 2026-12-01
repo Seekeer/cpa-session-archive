@@ -28,9 +28,9 @@ function stateFor(policy: Policy) {
   };
 }
 
-type StoredLogin = "plain" | "v1" | "v2";
+type StoredLogin = "plain" | "v1" | "v2" | "none";
 
-async function openPage(page: Page, conflict = false, login: StoredLogin = "plain") {
+async function openPage(page: Page, conflict = false, login: StoredLogin = "plain", embedded = false) {
   let policy: Policy = {
     version: 1,
     revision: 3,
@@ -45,6 +45,7 @@ async function openPage(page: Page, conflict = false, login: StoredLogin = "plai
     if (body) sentBodies.push(body);
   });
   await page.addInitScript(({ key, format }) => {
+    if (format === "none") return;
     const json = JSON.stringify({ state: { apiBase: location.origin, managementKey: key } });
     if (format === "plain") return localStorage.setItem("cli-proxy-auth", json);
     // Same obfuscation as the CPA management panel: v2 is keyed by the host, v1 also by the UA.
@@ -55,7 +56,8 @@ async function openPage(page: Page, conflict = false, login: StoredLogin = "plai
     new TextEncoder().encode(json).forEach((byte, i) => { bin += String.fromCharCode(byte ^ salt[i % salt.length]); });
     localStorage.setItem("cli-proxy-auth", "enc::" + format + "::" + btoa(bin));
   }, { key: managementKey, format: login });
-  await page.route("**" + resource, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHTML }));
+  await page.route("**" + resource + "*", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHTML }));
+  await page.route("**/v8/management/config/access/api-keys", (route) => route.fulfill({ json: ["sk-e2e-billing", "sk-e2e-team"] }));
   await page.route("**/v0/management/api-key-aliases", (route) =>
     route.fulfill({ json: { items: [{ apiKeyHash: team, alias: "Team CLI" }] } }),
   );
@@ -74,10 +76,47 @@ async function openPage(page: Page, conflict = false, login: StoredLogin = "plai
     policy = { ...body, version: 1, revision: policy.revision + 1, updated_at: new Date().toISOString() };
     return route.fulfill({ json: stateFor(policy) });
   });
-  await page.goto(resource);
-  await expect(page.locator(".key").first()).toBeVisible();
-  return { puts, sentBodies };
+  if (embedded) {
+    await page.route("**/mock-key-policy-panel.html", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en"><body><iframe id="keyAuth"></iframe><script>
+        const frame = document.getElementById('keyAuth');
+        addEventListener('message', async event => {
+          if (event.source !== frame.contentWindow || event.data.type !== 'cpa-key-auth-policy:management-request:v1') return;
+          const response = await fetch(event.data.path, {
+            method: event.data.method,
+            headers: {Authorization:'Bearer mock-management-key','Content-Type':'application/json'},
+            body: event.data.body === undefined ? undefined : JSON.stringify(event.data.body)
+          });
+          const data = await response.json();
+          event.ports[0].postMessage({status:response.status,data}); event.ports[0].close();
+        });
+        frame.src='${resource}?cpa-panel-connection=1';
+      </script></body></html>`,
+    }));
+    await page.goto('/mock-key-policy-panel.html');
+  } else {
+    await page.goto(resource);
+  }
+  const target = embedded ? page.frameLocator('#keyAuth') : page;
+  await expect(target.locator(".key").first()).toBeVisible();
+  return { puts, sentBodies, target };
 }
+
+test("embedded key access reads and saves with the panel session and shows full API keys", async ({ page }) => {
+  const { puts, target } = await openPage(page, false, "none", true);
+  await expect(target.locator("#login")).toBeHidden();
+  await expect(target.locator(`.key[data-id="${billing}"]`)).toContainText("sk-e2e-billing");
+  await target.locator(`.key[data-id="${billing}"]`).click();
+  await expect(target.locator("#detail")).toContainText("sk-e2e-billing");
+  await target.locator("#labelInput").fill("Updated billing");
+  await target.locator("#labelInput").dispatchEvent("change");
+  await target.locator("#btnSave").click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(JSON.stringify(puts)).not.toContain("sk-e2e-billing");
+  await expect(target.locator("#login")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('cli-proxy-auth'))).toBeNull();
+});
 
 test("a key is limited to the selected auth files and only digests are saved", async ({ page }) => {
   const { puts } = await openPage(page);

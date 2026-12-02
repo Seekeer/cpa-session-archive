@@ -7,6 +7,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const page = fs.readFileSync(
   path.join(__dirname, "..", "internal", "archive", "web", "index.html"),
+  "utf8",
+).replace(
+  '<meta name="usage-time-zone" content="" data-offset="0" />',
+  '<meta name="usage-time-zone" content="Europe/Moscow" data-offset="10800" />',
 );
 const sessionID = "mock-session-long-content";
 const turnID = "mock-turn-long-content";

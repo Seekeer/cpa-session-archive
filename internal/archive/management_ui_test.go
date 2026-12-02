@@ -3,7 +3,17 @@ package archive
 import (
 	"bytes"
 	"testing"
+	"time"
 )
+
+func TestManagementPagePublishesServerTimeZone(t *testing.T) {
+	t.Setenv("TZ", "Europe/Moscow")
+	now := time.Unix(0, 0).In(time.FixedZone("MSK", 3*60*60))
+	meta := []byte(`<meta name="usage-time-zone" content="Europe/Moscow" data-offset="10800" />`)
+	if !bytes.Contains(managementPage(now), meta) {
+		t.Fatal("management page is missing the server timezone and offset")
+	}
+}
 
 func TestManagementUIContainsBilingualFacetedExperience(t *testing.T) {
 	checks := [][]byte{

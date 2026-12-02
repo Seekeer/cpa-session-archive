@@ -18,7 +18,7 @@ test("API key summary is visible and filtering updates rows and totals", async (
   await expect(rows.first()).toBeVisible();
   await expect(panel.locator("th")).toHaveCount(8);
   await expect(rows.first().locator("td")).toHaveText([
-    "2026-11-30 10:00", "Mine-new", "2,300", "2,000", "300", "1,000", "100", "2"
+    "2026-11-30 13:00", "Mine-new", "2,300", "2,000", "300", "1,000", "100", "2"
   ]);
   await expect(rows.first().locator("td").nth(1)).toHaveAttribute("title", "billing · " + "ab".repeat(32));
   await expect(rows.nth(1).locator("td").nth(1)).toContainText("Key");
@@ -121,14 +121,14 @@ test("the hourly chart and table follow the selected period and key", async ({ p
   const totals = panel.locator('[data-usage-total="total_tokens"]');
   await expect(bars).toHaveCount(24);
   await expect(bars.nth(21)).toHaveClass(/usage-bar-unknown/);
-  await expect(bars.last()).toHaveAttribute("title", /2026-11-30 10:00.*2,300/);
+  await expect(bars.last()).toHaveAttribute("title", /2026-11-30 13:00.*2,300/);
   await bars.last().focus();
   await page.keyboard.press("ArrowLeft");
   await expect(bars.nth(22)).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(bars.nth(22)).toHaveAttribute("aria-pressed", "true");
   await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("2026-11-30 09:00");
+  await expect(rows.first()).toContainText("2026-11-30 12:00");
   await expect(totals).toHaveText("3,500");
   await panel.locator("#usageClearHour").click();
   await expect(rows).toHaveCount(3);
@@ -141,7 +141,7 @@ test("the hourly chart and table follow the selected period and key", async ({ p
   await panel.locator("#usageMetrics").click();
   await expect(cachedColumn).toBeVisible();
   await filter.selectOption("ab".repeat(32));
-  await expect(bars.nth(22)).toHaveAttribute("title", /2026-11-30 09:00.*0/);
+  await expect(bars.nth(22)).toHaveAttribute("title", /2026-11-30 12:00.*0/);
   await panel.locator("#usagePeriod").selectOption("12");
   await expect(bars).toHaveCount(12);
   await expect(filter).toHaveValue("ab".repeat(32));
@@ -176,32 +176,34 @@ test("a key with no usage in a shorter period stays selected", async ({ page }) 
   await expect(panel.locator('[data-usage-total="total_tokens"]')).toHaveText("1,200");
 });
 
-test("the custom picker applies UTC dates and hours and refresh keeps that window", async ({ page }) => {
+test("the period menu opens a server-time picker and refresh preserves the UTC request window", async ({ page }) => {
   const panel = page.locator("#usagePanel");
   const picker = page.locator("#usageRangePicker");
   const key = panel.locator("#usageKeyFilter");
-  const end = "2026-12-01T00:00:00.000Z";
+  const period = panel.locator("#usagePeriod");
+  const end = "2026-11-30T21:00:00.000Z";
   const requestedWindow = (url: string) => {
     const request = new URL(url);
     return request.pathname.endsWith("/usage/hourly") &&
-      request.searchParams.get("hours") === "14" &&
+      request.searchParams.get("hours") === "11" &&
       request.searchParams.get("end") === end;
   };
   await key.selectOption("ab".repeat(32));
-  await panel.locator("#usageCustomRange").click();
+  await period.selectOption("custom");
   await expect(picker).toBeVisible();
-  await expect(picker.locator("#usageRangeStartValue")).toHaveText("2026-11-29 11:00");
+  await expect(picker.locator("#usageRangeNote")).toContainText("UTC+3");
+  await expect(picker.locator("#usageRangeStartValue")).toHaveText("2026-11-29 14:00");
   await picker.locator('#usageCalendarDays button[tabindex="0"]').focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
   await picker.locator('#usageClock button[tabindex="0"]').focus();
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
-  await expect(picker.locator("#usageRangeStartValue")).toHaveText("2026-11-30 10:00");
+  await expect(picker.locator("#usageRangeStartValue")).toHaveText("2026-11-30 13:00");
   await picker.locator("#usageRangeEnd").click();
   await picker.locator('#usageCalendarDays button[tabindex="0"]').focus();
   await page.keyboard.press("PageDown");
-  await picker.locator(`#usageCalendarDays [data-day="${Date.parse(end)}"]`).click();
+  await picker.locator(`#usageCalendarDays [data-day="${Date.parse("2026-12-01")}"]`).click();
   await picker.locator('#usageClock button[tabindex="0"]').focus();
   await page.keyboard.press("Home");
   await page.keyboard.press("Enter");
@@ -211,18 +213,23 @@ test("the custom picker applies UTC dates and hours and refresh keeps that windo
   await picker.locator("#usageApplyRange").click();
   await applied;
   await expect(picker).toBeHidden();
-  await expect(panel.locator("#usageCustomRange")).toBeFocused();
-  await expect(panel.locator("#usagePeriod")).toHaveValue("custom");
-  await expect(panel.locator("#usageRangeSummary")).toHaveText("2026-11-30 10:00 → 2026-12-01 00:00 UTC");
-  await expect(panel.locator("#usageChartFirst")).toHaveText("2026-11-30 10:00");
+  await expect(period).toBeFocused();
+  await expect(period).toHaveValue("custom");
+  await expect(panel.locator("#usageRangeSummary")).toHaveText("2026-11-30 13:00 → 2026-12-01 00:00");
+  await expect(panel.locator("#usageChartFirst")).toHaveText("2026-11-30 13:00");
   await expect(panel.locator("#usageChartLast")).toHaveText("2026-11-30 23:00");
-  await expect(panel.locator("#usagePlot button")).toHaveCount(14);
+  await expect(panel.locator("#usagePlot button")).toHaveCount(11);
   await expect(key).toHaveValue("ab".repeat(32));
   const refreshed = page.waitForRequest((request) => requestedWindow(request.url()));
   await panel.locator("#usageRefresh").click();
   await refreshed;
   await expect(panel.locator("#usageRefresh")).toBeEnabled();
-  await panel.locator("#usagePeriod").selectOption("12");
+  await panel.locator("#usageRangeSummary").click();
+  await expect(picker.locator("#usageRangeEndValue")).toHaveText("2026-12-01 00:00");
+  await page.keyboard.press("Escape");
+  await expect(panel.locator("#usageRangeSummary")).toBeFocused();
+  await expect(period).toHaveValue("custom");
+  await period.selectOption("12");
   await expect(panel.locator("#usagePlot button")).toHaveCount(12);
   await expect(panel.locator("#usageRangeSummary")).toBeHidden();
 });
@@ -236,7 +243,8 @@ test("invalid draft dates can be canceled on a narrow screen without reloading u
     if (new URL(request.url()).pathname.endsWith("/usage/hourly")) requests++;
   });
   await page.setViewportSize({ width: 390, height: 730 });
-  await panel.locator("#usageCustomRange").click();
+  const period = panel.locator("#usagePeriod");
+  await period.selectOption("custom");
   await expect(picker).toBeVisible();
   await expect.poll(() => picker.evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth)).toBe(0);
   await picker.locator('#usageCalendarDays button[tabindex="0"]').focus();
@@ -246,9 +254,9 @@ test("invalid draft dates can be canceled on a narrow screen without reloading u
   await expect(picker.locator("#usageRangeError")).toContainText("31");
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
-  await expect(panel.locator("#usageCustomRange")).toBeFocused();
-  await panel.locator("#usageCustomRange").click();
-  await expect(picker.locator("#usageRangeStartValue")).toHaveText("2026-11-29 11:00");
+  await expect(period).toBeFocused();
+  await period.selectOption("custom");
+  await expect(picker.locator("#usageRangeStartValue")).toHaveText("2026-11-29 14:00");
   await picker.locator("#usageRangeEnd").click();
   await picker.locator(`#usageCalendarDays [data-day="${Date.parse("2026-11-29")}"]`).click();
   await expect(picker.locator("#usageApplyRange")).toBeDisabled();

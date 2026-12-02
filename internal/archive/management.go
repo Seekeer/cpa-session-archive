@@ -5,16 +5,31 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
+	"time"
 )
 
 const pluginID = "cpa-session-archive"
 
 //go:embed web/index.html
 var managementHTML []byte
+
+func managementPage(now time.Time) []byte {
+	zone := strings.TrimPrefix(os.Getenv("TZ"), ":")
+	if zone == "" {
+		if target, err := os.Readlink("/etc/localtime"); err == nil {
+			_, zone, _ = strings.Cut(target, "/zoneinfo/")
+		}
+	}
+	_, offset := now.Zone()
+	replacement := fmt.Sprintf(`<meta name="usage-time-zone" content="%s" data-offset="%d" />`, html.EscapeString(zone), offset)
+	return bytes.Replace(managementHTML, []byte(`<meta name="usage-time-zone" content="" data-offset="0" />`), []byte(replacement), 1)
+}
 
 type managementRequest struct {
 	Method  string
@@ -45,7 +60,7 @@ func (p *Plugin) handleManagement(raw []byte) ([]byte, error) {
 		body := []byte("not found")
 		if strings.TrimPrefix(path, resource) == "/index.html" {
 			status = http.StatusOK
-			body = managementHTML
+			body = managementPage(time.Now())
 		}
 		return ok(managementResponse{
 			StatusCode: status,

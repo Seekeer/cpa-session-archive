@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="usage-time-zone" content="" data-offset="0" />
     <title>Архив сессий</title>
     <style>
       body {
@@ -490,12 +491,8 @@
         color: inherit;
         font: 14px system-ui;
       }
-      .usage-range-trigger {
-        align-self: end;
-        min-height: 36px;
-      }
       .usage-range-summary {
-        margin: -6px 0 14px;
+        margin: -4px 0 14px;
         color: var(--usage-ink);
         font-variant-numeric: tabular-nums;
       }
@@ -1159,21 +1156,20 @@
           <div class="usage-toolbar">
             <label class="usage-filter">
               <span data-i18n="usagePeriod"></span>
-              <select id="usagePeriod" onchange="selectUsagePreset()">
+              <select id="usagePeriod" onchange="selectUsagePeriod()" aria-controls="usageRangePicker">
                 <option value="12" data-i18n="usage12Hours"></option>
                 <option value="24" data-i18n="usage24Hours" selected></option>
                 <option value="48" data-i18n="usage48Hours"></option>
-                <option value="custom" data-i18n="usageCustomRange" hidden></option>
+                <option value="custom" data-i18n="usageCustomRange"></option>
               </select>
             </label>
             <label class="usage-filter usage-filter-key">
               <span data-i18n="usageClientKey"></span>
               <select id="usageKeyFilter" onchange="selectUsageKey()" disabled></select>
             </label>
-            <button type="button" class="usage-range-trigger" id="usageCustomRange" aria-haspopup="dialog"
-              onclick="openUsageRange()" data-i18n="usageCustomRange"></button>
           </div>
-          <p id="usageRangeSummary" class="usage-range-summary" hidden></p>
+          <button type="button" id="usageRangeSummary" class="usage-range-summary"
+            aria-haspopup="dialog" onclick="openUsageRange()" hidden></button>
           <dialog id="usageRangePicker" class="usage-range-picker"
             aria-labelledby="usageRangeTitle" aria-describedby="usageRangeNote">
             <form onsubmit="applyUsageRange(event)">
@@ -1495,15 +1491,17 @@
           sessionsTitle: "归档会话",
           usageTitle: "Token 用量",
           usageRefresh: "刷新",
-          usageScope: "汇总所有代理和账号。时间为 UTC。",
+          usageScope: "汇总所有代理和账号。服务器时区：{zone}。",
+          usageMoscowTime: "莫斯科时间（UTC+3）",
           usagePeriod: "时间范围",
           usage12Hours: "最近 12 小时",
           usage24Hours: "最近 24 小时",
           usage48Hours: "最近 48 小时",
           usageCustomRange: "自定义时间",
+          usageEditRange: "修改时间范围：{range}",
           usageRangeStart: "开始时间",
           usageRangeEnd: "结束时间",
-          usageRangeNote: "时间为 UTC。结束小时不计入，最多可选择 31 天。",
+          usageRangeNote: "采用服务器时区（{zone}）。结束小时不计入，最多可选择 31 天。",
           usageRangeOrder: "结束时间必须晚于开始时间。",
           usageRangeLimit: "请选择不超过 31 天的时间范围。",
           usagePreviousMonth: "上个月",
@@ -1531,7 +1529,7 @@
           usageAllKeys: "所有 API 密钥",
           usageUnknownKey: "未归属的历史用量",
           usageExplanation: "缓存和推理 Token 可能已计入其他列。",
-          usageHour: "小时（UTC）",
+          usageHour: "小时",
           usageProvider: "提供方",
           usageAccount: "账号（auth_index）",
           usageClientKey: "API 密钥",
@@ -1678,15 +1676,17 @@
           sessionsTitle: "Archived sessions",
           usageTitle: "Token usage",
           usageRefresh: "Refresh",
-          usageScope: "Across all proxies and accounts. Times are UTC.",
+          usageScope: "Across all proxies and accounts. Server time zone: {zone}.",
+          usageMoscowTime: "Moscow time (UTC+3)",
           usagePeriod: "Period",
           usage12Hours: "Last 12 hours",
           usage24Hours: "Last 24 hours",
           usage48Hours: "Last 48 hours",
           usageCustomRange: "Custom range",
+          usageEditRange: "Edit range: {range}",
           usageRangeStart: "Start",
           usageRangeEnd: "End",
-          usageRangeNote: "Times are UTC. The end hour is excluded. Select up to 31 days.",
+          usageRangeNote: "Server time zone: {zone}. The end hour is excluded. Select up to 31 days.",
           usageRangeOrder: "Choose an end time after the start time.",
           usageRangeLimit: "Choose a range of 31 days or less.",
           usagePreviousMonth: "Previous month",
@@ -1714,7 +1714,7 @@
           usageAllKeys: "All API keys",
           usageUnknownKey: "Unattributed historical usage",
           usageExplanation: "Cached and reasoning tokens may already be counted in other columns.",
-          usageHour: "Hour (UTC)",
+          usageHour: "Hour",
           usageProvider: "Provider",
           usageAccount: "Account (auth_index)",
           usageClientKey: "API key",
@@ -1819,15 +1819,17 @@
         ru: {
           usageTitle: "Расход токенов",
           usageRefresh: "Обновить",
-          usageScope: "По всем прокси и аккаунтам. Время в UTC.",
+          usageScope: "По всем прокси и аккаунтам. Часовой пояс сервера — {zone}.",
+          usageMoscowTime: "МСК (UTC+3)",
           usagePeriod: "Период",
           usage12Hours: "Последние 12 часов",
           usage24Hours: "Последние 24 часа",
           usage48Hours: "Последние 48 часов",
           usageCustomRange: "Свой период",
+          usageEditRange: "Изменить период — {range}",
           usageRangeStart: "Начало",
           usageRangeEnd: "Конец",
-          usageRangeNote: "Время в UTC. Конечный час не входит в отчёт. Максимум 31 день.",
+          usageRangeNote: "Часовой пояс сервера — {zone}. Конечный час не входит в отчёт. Максимум 31 день.",
           usageRangeOrder: "Конец периода должен быть позже начала.",
           usageRangeLimit: "Выберите период не длиннее 31 дня.",
           usagePreviousMonth: "Предыдущий месяц",
@@ -1855,7 +1857,7 @@
           usageAllKeys: "Все API-ключи",
           usageUnknownKey: "Исторический расход без привязки к ключу",
           usageExplanation: "Кешированные токены и токены рассуждения могут уже входить в другие столбцы.",
-          usageHour: "Час (UTC)",
+          usageHour: "Час",
           usageProvider: "Провайдер",
           usageAccount: "Аккаунт (auth_index)",
           usageClientKey: "API-ключ",
@@ -1884,8 +1886,9 @@
         var language = languageHint();
         locale = /^zh/i.test(language) ? "zh" : /^ru/i.test(language) ? "ru" : "en";
         document.title = t("title");
+        var usageTranslationValues = { zone: usageZoneLabel() };
         document.querySelectorAll("[data-i18n]").forEach(function (node) {
-          node.textContent = t(node.dataset.i18n);
+          node.textContent = t(node.dataset.i18n, usageTranslationValues);
         });
         document
           .querySelectorAll("[data-i18n-placeholder]")
@@ -1895,6 +1898,7 @@
         document.querySelectorAll("[data-i18n-aria-label]").forEach(function (node) {
           node.setAttribute("aria-label", t(node.dataset.i18nAriaLabel));
         });
+        renderUsageRangeSummary();
         if (facets.length) renderFilters();
       }
 
@@ -2437,6 +2441,18 @@
       var usageRequest = 0;
       var usageHourMs = 3600000;
       var usageDayMs = 24 * usageHourMs;
+      var usageClockMeta = document.querySelector('meta[name="usage-time-zone"]');
+      var usageOffsetMs = Number(usageClockMeta.dataset.offset) * 1000;
+      var usageZoneFormat = null;
+      if (usageClockMeta.content) {
+        try {
+          usageZoneFormat = new Intl.DateTimeFormat("en-GB", {
+            timeZone: usageClockMeta.content, year: "numeric", month: "2-digit",
+            day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+          });
+        } catch (ignore) {}
+      }
+      var usagePeriod = "24";
       var usageCustomWindow = null;
       var usageRangeDraft = null;
       var usageRangeEndpoint = "start";
@@ -2459,19 +2475,47 @@
         });
       }
 
+      function usageOffsetLabel(offsetMs) {
+        if (!offsetMs) return "UTC";
+        var minutes = Math.floor(Math.abs(offsetMs) / 60000);
+        return "UTC" + (offsetMs < 0 ? "-" : "+") +
+          String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+      }
+
+      function usageZoneLabel() {
+        if (!usageZoneFormat) return usageOffsetLabel(usageOffsetMs);
+        return usageClockMeta.content === "Europe/Moscow" ? t("usageMoscowTime") : usageClockMeta.content;
+      }
+
+      // Local calendar arithmetic uses a UTC-shaped date. Report boundaries stay UTC instants.
+      function usageWallTime(timestamp) {
+        var date = new Date(timestamp);
+        if (!usageZoneFormat) return date.getTime() + usageOffsetMs;
+        var fields = {};
+        usageZoneFormat.formatToParts(date).forEach(function (part) { fields[part.type] = Number(part.value); });
+        return Date.UTC(fields.year, fields.month - 1, fields.day, fields.hour, fields.minute);
+      }
+
       function usageTime(timestamp) {
-        return new Date(timestamp).toISOString().slice(0, 16).replace("T", " ");
+        return new Date(usageWallTime(timestamp)).toISOString().slice(0, 16).replace("T", " ");
       }
 
       function requestedUsageWindow() {
-        var period = document.getElementById("usagePeriod").value;
-        if (period === "custom" && usageCustomWindow) return usageCustomWindow;
+        if (usagePeriod === "custom") return usageCustomWindow;
         var end = (Math.floor(Date.now() / usageHourMs) + 1) * usageHourMs;
-        return { hours: Number(period), end: end };
+        return { hours: Number(usagePeriod), end: end };
       }
 
-      function selectUsagePreset() {
-        document.getElementById("usageRangeSummary").hidden = true;
+      function selectUsagePeriod() {
+        var select = document.getElementById("usagePeriod");
+        if (select.value === "custom") {
+          select.value = usagePeriod;
+          select.focus();
+          openUsageRange();
+          return;
+        }
+        usagePeriod = select.value;
+        renderUsageRangeSummary();
         void loadTokenUsage();
       }
 
@@ -2483,11 +2527,16 @@
       }
 
       function usageRangeDay(timestamp) {
-        return Math.floor(timestamp / usageDayMs) * usageDayMs;
+        return Math.floor(usageWallTime(timestamp) / usageDayMs) * usageDayMs;
       }
 
-      function usageRangeHour(timestamp) {
-        return new Date(timestamp).getUTCHours();
+      function usageClockHours(day) {
+        var hours = [];
+        for (var timestamp = day - usageDayMs; timestamp < day + 2 * usageDayMs; timestamp += usageHourMs) {
+          var local = usageWallTime(timestamp);
+          if (local >= day && local < day + usageDayMs) hours.push({ timestamp: timestamp, local: local });
+        }
+        return hours;
       }
 
       function editUsageEndpoint(endpoint) {
@@ -2507,12 +2556,21 @@
         var hours = (usageRangeDraft.end - usageRangeDraft.start) / usageHourMs;
         if (usageRangeError(hours)) return;
         usageCustomWindow = { hours: hours, end: usageRangeDraft.end };
+        usagePeriod = "custom";
         document.getElementById("usagePeriod").value = "custom";
-        var summary = document.getElementById("usageRangeSummary");
-        summary.textContent = usageTime(usageRangeDraft.start) + " → " + usageTime(usageRangeDraft.end) + " UTC";
-        summary.hidden = false;
+        renderUsageRangeSummary();
         document.getElementById("usageRangePicker").close();
         void loadTokenUsage();
+      }
+
+      function renderUsageRangeSummary() {
+        var summary = document.getElementById("usageRangeSummary");
+        summary.hidden = usagePeriod !== "custom";
+        if (summary.hidden) return;
+        var start = usageCustomWindow.end - usageCustomWindow.hours * usageHourMs;
+        var range = usageTime(start) + " → " + usageTime(usageCustomWindow.end);
+        summary.textContent = range;
+        summary.setAttribute("aria-label", t("usageEditRange", { range: range }));
       }
 
       function renderUsageRange() {
@@ -2574,9 +2632,15 @@
           if (dayDate.getUTCMonth() !== month) button.classList.add("usage-other-month");
           button.addEventListener("click", function (event) {
             var day = Number(event.currentTarget.dataset.day);
-            var hour = usageRangeHour(usageRangeDraft[usageRangeEndpoint]);
+            var previous = usageRangeDraft[usageRangeEndpoint];
+            var preferred = day + usageWallTime(previous) - usageRangeDay(previous);
+            var hours = usageClockHours(day);
+            if (!hours.length) return;
+            var closest = hours.reduce(function (a, b) {
+              return Math.abs(a.local - preferred) <= Math.abs(b.local - preferred) ? a : b;
+            });
             usageCalendarCursor = day;
-            usageRangeDraft[usageRangeEndpoint] = day + hour * usageHourMs;
+            if (day !== usageRangeDay(previous)) usageRangeDraft[usageRangeEndpoint] = closest.timestamp;
             renderUsageRange();
             focusUsageCalendar();
           });
@@ -2608,23 +2672,27 @@
       }
 
       function renderUsageClock() {
-        var selected = usageRangeHour(usageRangeDraft[usageRangeEndpoint]);
+        var selected = usageRangeDraft[usageRangeEndpoint];
+        var hours = usageClockHours(usageRangeDay(selected));
         var buttons = document.createDocumentFragment();
-        for (var hour = 0; hour < 24; hour++) {
+        hours.forEach(function (hour, index) {
           var button = document.createElement("button");
           button.type = "button";
-          button.textContent = String(hour).padStart(2, "0") + ":00";
-          button.dataset.hour = String(hour);
-          button.tabIndex = hour === selected ? 0 : -1;
-          button.setAttribute("aria-pressed", String(hour === selected));
-          button.addEventListener("click", function (event) {
-            var day = usageRangeDay(usageRangeDraft[usageRangeEndpoint]);
-            usageRangeDraft[usageRangeEndpoint] = day + Number(event.currentTarget.dataset.hour) * usageHourMs;
+          var label = new Date(hour.local).toISOString().slice(11, 16);
+          if (hours[index - 1]?.local === hour.local || hours[index + 1]?.local === hour.local) {
+            label += " " + usageOffsetLabel(hour.local - hour.timestamp);
+          }
+          button.textContent = label;
+          button.dataset.hour = String(index);
+          button.tabIndex = hour.timestamp === selected ? 0 : -1;
+          button.setAttribute("aria-pressed", String(hour.timestamp === selected));
+          button.addEventListener("click", function () {
+            usageRangeDraft[usageRangeEndpoint] = hour.timestamp;
             renderUsageRange();
             document.querySelector('#usageClock button[tabindex="0"]')?.focus();
           });
           buttons.append(button);
-        }
+        });
         document.getElementById("usageClock").replaceChildren(buttons);
       }
 
@@ -2632,7 +2700,7 @@
         var clock = event.currentTarget;
         var hour = Number(event.target.dataset.hour);
         var columns = getComputedStyle(clock).gridTemplateColumns.split(" ").length;
-        var delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns, Home: -hour, End: 23 - hour }[event.key];
+        var delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns, Home: -hour, End: clock.children.length - 1 - hour }[event.key];
         if (!Number.isInteger(delta)) return;
         event.preventDefault();
         var next = clock.children[hour + delta];

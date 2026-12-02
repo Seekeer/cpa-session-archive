@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
 
 test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-30T10:37:00Z"));
   await page.addInitScript(() => {
     localStorage.setItem("cli-proxy-auth", JSON.stringify({ state: {
       apiBase: "http://127.0.0.1:4173", managementKey: "mock-management-key"
@@ -39,7 +40,7 @@ test("API key summary is visible and filtering updates rows and totals", async (
 test("failed and empty reports leave sessions usable and recover on refresh", async ({ page }) => {
   const panel = page.locator("#usagePanel");
   await expect(panel.locator("#usageRows tr")).toHaveCount(3);
-  const hourly = "**/usage/hourly?hours=24&group_by=client_key";
+  const hourly = "**/usage/hourly?hours=24&group_by=client_key&end=*";
   await page.route(hourly, (route) => route.fulfill({ status: 503 }));
   await panel.locator("#usageRefresh").click();
   await expect(panel.locator("#usageError")).toBeVisible();
@@ -64,7 +65,7 @@ test("the full configured API key is shown in usage rows and filters without per
     session_id: "full-key-session", key_id: id, requests: 1,
     last_at: "2026-11-30T10:00:00Z"
   }] }));
-  await page.route("**/usage/hourly?hours=24&group_by=client_key", (route) => route.fulfill({ json: [{
+  await page.route("**/usage/hourly?hours=24&group_by=client_key&end=*", (route) => route.fulfill({ json: [{
     hour_utc: "2026-11-30T10:00:00Z", client_key_id: id, client_key_alias: "Fixture",
     total_tokens: 1200, input_tokens: 1000, output_tokens: 200, cached_tokens: 600,
     reasoning_tokens: 80, attempts_without_usage: 0
@@ -101,8 +102,158 @@ test("a delayed caption updates labels without delaying usage", async ({ page })
     await page.reload();
     await expect(page.locator("#usageRows tr").first()).toContainText("Billing bot");
     await page.locator("#usageKeyFilter").selectOption("ab".repeat(32));
+    const hour = page.locator("#usagePlot button").last();
+    await hour.focus();
+    await page.keyboard.press("Enter");
     release();
     await expect(page.locator("#usageRows tr").first()).toContainText("New caption");
     await expect(page.locator("#usageKeyFilter option:checked")).toHaveText("New caption");
+    await expect(hour).toBeFocused();
+    await expect(hour).toHaveAttribute("aria-pressed", "true");
   } finally { release(); }
+});
+
+test("the hourly chart and table follow the selected period and key", async ({ page }) => {
+  const panel = page.locator("#usagePanel");
+  const bars = panel.locator("#usagePlot button");
+  const rows = panel.locator("#usageRows tr");
+  const filter = panel.locator("#usageKeyFilter");
+  const totals = panel.locator('[data-usage-total="total_tokens"]');
+  await expect(bars).toHaveCount(24);
+  await expect(bars.nth(21)).toHaveClass(/usage-bar-unknown/);
+  await expect(bars.last()).toHaveAttribute("title", /2026-11-30 10:00.*2,300/);
+  await bars.last().focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(bars.nth(22)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(bars.nth(22)).toHaveAttribute("aria-pressed", "true");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("2026-11-30 09:00");
+  await expect(totals).toHaveText("3,500");
+  await panel.locator("#usageClearHour").click();
+  await expect(rows).toHaveCount(3);
+  await expect(bars.nth(22)).toBeFocused();
+  await bars.first().click();
+  await expect(panel.locator("#usageHourEmpty")).toBeVisible();
+  await panel.locator("#usageClearHour").click();
+  const cachedColumn = rows.first().locator("td").nth(5);
+  await expect(cachedColumn).toBeHidden();
+  await panel.locator("#usageMetrics").click();
+  await expect(cachedColumn).toBeVisible();
+  await filter.selectOption("ab".repeat(32));
+  await expect(bars.nth(22)).toHaveAttribute("title", /2026-11-30 09:00.*0/);
+  await panel.locator("#usagePeriod").selectOption("12");
+  await expect(bars).toHaveCount(12);
+  await expect(filter).toHaveValue("ab".repeat(32));
+  await expect(totals).toHaveText("2,300");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await panel.locator("#usageMetrics").click();
+  await panel.locator("#usagePeriod").scrollIntoViewIfNeeded();
+  await expect(panel.locator("#usagePeriod")).toBeInViewport();
+  await expect.poll(() => panel.locator("#usageTable").evaluate((table) => table.scrollWidth - table.clientWidth)).toBe(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("a key with no usage in a shorter period stays selected", async ({ page }) => {
+  const panel = page.locator("#usagePanel");
+  const filter = panel.locator("#usageKeyFilter");
+  const selected = "ab".repeat(32);
+  await filter.selectOption(selected);
+  await page.route("**/usage/hourly?hours=12&group_by=client_key&end=*", (route) =>
+    route.fulfill({ json: [{
+      hour_utc: "2026-11-30T09:00:00Z", client_key_id: "mock-key-hash",
+      total_tokens: 1200, input_tokens: 1000, output_tokens: 200, cached_tokens: 600,
+      reasoning_tokens: 80, attempts: 1, attempts_without_usage: 0,
+    }] }),
+  );
+  await panel.locator("#usagePeriod").selectOption("12");
+  await expect(panel.locator("#usagePlot button")).toHaveCount(12);
+  await expect(filter).toHaveValue(selected);
+  await expect(panel.locator('[data-usage-total="total_tokens"]')).toHaveText("0");
+  await expect(panel.locator("#usageHourEmpty")).toBeVisible();
+  await filter.selectOption("");
+  await expect(panel.locator("#usageRows tr")).toHaveCount(1);
+  await expect(panel.locator('[data-usage-total="total_tokens"]')).toHaveText("1,200");
+});
+
+test("the custom picker applies UTC dates and hours and refresh keeps that window", async ({ page }) => {
+  const panel = page.locator("#usagePanel");
+  const picker = page.locator("#usageRangePicker");
+  const key = panel.locator("#usageKeyFilter");
+  const end = "2026-12-01T00:00:00.000Z";
+  const requestedWindow = (url: string) => {
+    const request = new URL(url);
+    return request.pathname.endsWith("/usage/hourly") &&
+      request.searchParams.get("hours") === "14" &&
+      request.searchParams.get("end") === end;
+  };
+  await key.selectOption("ab".repeat(32));
+  await panel.locator("#usageCustomRange").click();
+  await expect(picker).toBeVisible();
+  await expect(picker.locator("#usageRangeStartValue")).toHaveText("2026-11-29 11:00");
+  await picker.locator('#usageCalendarDays button[tabindex="0"]').focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await picker.locator('#usageClock button[tabindex="0"]').focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await expect(picker.locator("#usageRangeStartValue")).toHaveText("2026-11-30 10:00");
+  await picker.locator("#usageRangeEnd").click();
+  await picker.locator('#usageCalendarDays button[tabindex="0"]').focus();
+  await page.keyboard.press("PageDown");
+  await picker.locator(`#usageCalendarDays [data-day="${Date.parse(end)}"]`).click();
+  await picker.locator('#usageClock button[tabindex="0"]').focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await expect(picker.locator("#usageRangeEndValue")).toHaveText("2026-12-01 00:00");
+
+  const applied = page.waitForRequest((request) => requestedWindow(request.url()));
+  await picker.locator("#usageApplyRange").click();
+  await applied;
+  await expect(picker).toBeHidden();
+  await expect(panel.locator("#usageCustomRange")).toBeFocused();
+  await expect(panel.locator("#usagePeriod")).toHaveValue("custom");
+  await expect(panel.locator("#usageRangeSummary")).toHaveText("2026-11-30 10:00 → 2026-12-01 00:00 UTC");
+  await expect(panel.locator("#usageChartFirst")).toHaveText("2026-11-30 10:00");
+  await expect(panel.locator("#usageChartLast")).toHaveText("2026-11-30 23:00");
+  await expect(panel.locator("#usagePlot button")).toHaveCount(14);
+  await expect(key).toHaveValue("ab".repeat(32));
+  const refreshed = page.waitForRequest((request) => requestedWindow(request.url()));
+  await panel.locator("#usageRefresh").click();
+  await refreshed;
+  await expect(panel.locator("#usageRefresh")).toBeEnabled();
+  await panel.locator("#usagePeriod").selectOption("12");
+  await expect(panel.locator("#usagePlot button")).toHaveCount(12);
+  await expect(panel.locator("#usageRangeSummary")).toBeHidden();
+});
+
+test("invalid draft dates can be canceled on a narrow screen without reloading usage", async ({ page }) => {
+  const panel = page.locator("#usagePanel");
+  const picker = page.locator("#usageRangePicker");
+  await expect(panel.locator("#usagePlot button")).toHaveCount(24);
+  let requests = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/usage/hourly")) requests++;
+  });
+  await page.setViewportSize({ width: 390, height: 730 });
+  await panel.locator("#usageCustomRange").click();
+  await expect(picker).toBeVisible();
+  await expect.poll(() => picker.evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth)).toBe(0);
+  await picker.locator('#usageCalendarDays button[tabindex="0"]').focus();
+  await page.keyboard.press("Shift+PageUp");
+  await page.keyboard.press("Enter");
+  await expect(picker.locator("#usageApplyRange")).toBeDisabled();
+  await expect(picker.locator("#usageRangeError")).toContainText("31");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(panel.locator("#usageCustomRange")).toBeFocused();
+  await panel.locator("#usageCustomRange").click();
+  await expect(picker.locator("#usageRangeStartValue")).toHaveText("2026-11-29 11:00");
+  await picker.locator("#usageRangeEnd").click();
+  await picker.locator(`#usageCalendarDays [data-day="${Date.parse("2026-11-29")}"]`).click();
+  await expect(picker.locator("#usageApplyRange")).toBeDisabled();
+  await expect(picker.locator("#usageRangeError")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.locator("#usagePeriod")).toHaveValue("24");
+  expect(requests).toBe(0);
 });

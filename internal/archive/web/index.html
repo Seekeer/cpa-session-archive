@@ -409,54 +409,367 @@
         min-width: 170px;
       }
       .usage-panel {
+        --usage-accent: #1c625a;
+        --usage-tint: #e9f4f0;
+        --usage-ink: #123a35;
+        --usage-line: #dbe7e3;
+        container-type: inline-size;
+        min-width: 0;
+        padding: clamp(14px, 2vw, 24px);
         margin-bottom: 18px;
       }
-      .usage-panel .section-head {
-        gap: 8px;
+      .usage-head,
+      .usage-toolbar,
+      .usage-detail-head,
+      .usage-chart-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
         flex-wrap: wrap;
-        padding: 0 0 10px;
+        gap: 10px 16px;
+      }
+      .usage-head h2 {
+        margin: 0;
+        font-size: 21px;
+        letter-spacing: -0.02em;
+      }
+      .usage-head p {
+        margin: 4px 0 0;
+      }
+      .usage-toolbar {
+        margin: 16px 0;
+        justify-content: flex-start;
       }
       .usage-totals {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-        gap: 10px;
-        margin: 14px 0;
+        grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+        gap: 1px;
+        margin: 0;
+        background: var(--usage-line);
+        border: 1px solid var(--usage-line);
+        border-radius: 9px;
+        overflow: hidden;
+      }
+      .usage-totals > div {
+        padding: 12px 14px;
+        background: #fff;
+      }
+      .usage-totals > div:first-child {
+        background: var(--usage-tint);
+        color: var(--usage-ink);
+      }
+      @container (max-width: 380px) {
+        .usage-totals {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .usage-totals > div:first-child {
+          grid-column: 1 / -1;
+        }
+      }
+      .usage-totals dt {
+        font-size: 12px;
+        font-weight: 600;
       }
       .usage-filter {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        flex-wrap: wrap;
+        display: grid;
+        gap: 4px;
+        min-width: 0;
+        font-size: 12px;
+        font-weight: 650;
+      }
+      .usage-filter-key {
+        width: min(100%, 300px);
       }
       .usage-filter select {
-        max-width: 100%;
-        min-width: 180px;
+        width: 100%;
+        min-height: 36px;
+        padding: 6px 10px;
+        border: 1px solid #ccd3dc;
+        border-radius: 7px;
+        background: #fff;
+        color: inherit;
+        font: 14px system-ui;
+      }
+      .usage-range-trigger {
+        align-self: end;
+        min-height: 36px;
+      }
+      .usage-range-summary {
+        margin: -6px 0 14px;
+        color: var(--usage-ink);
+        font-variant-numeric: tabular-nums;
+      }
+      .usage-range-picker {
+        width: min(620px, calc(100% - 24px));
+        max-width: none;
+        max-height: calc(100% - 24px);
+        box-sizing: border-box;
+        padding: clamp(14px, 3vw, 22px);
+        border: 1px solid var(--usage-line);
+        border-radius: 12px;
+        background: #fff;
+        color: #18202a;
+        box-shadow: 0 16px 52px #18202a26;
+      }
+      .usage-range-picker::backdrop {
+        background: #18202a59;
+      }
+      .usage-range-picker h3 {
+        margin: 0;
+        font-size: 19px;
+      }
+      .usage-range-note {
+        margin: 5px 0 14px;
+        font-size: 12px;
+      }
+      .usage-range-endpoints,
+      .usage-range-controls {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .usage-range-endpoints button {
+        display: grid;
+        gap: 3px;
+        padding: 8px 10px;
+        text-align: left;
+        color: var(--usage-ink);
+      }
+      .usage-range-endpoints strong {
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+      }
+      .usage-range-controls {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        gap: 16px;
+        margin-top: 16px;
+      }
+      .usage-calendar-head {
+        display: grid;
+        grid-template-columns: 32px minmax(0, 1fr) 32px;
+        align-items: center;
+        gap: 4px;
+        min-height: 34px;
+        text-align: center;
+      }
+      .usage-calendar-head button {
+        min-height: 32px;
+        padding: 0;
+        color: var(--usage-ink);
+        font-size: 19px;
+      }
+      .usage-calendar-weekdays,
+      .usage-calendar-days,
+      .usage-clock {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 2px;
+        text-align: center;
+      }
+      .usage-calendar-weekdays {
+        margin: 6px 0 4px;
+        font-size: 11px;
+      }
+      .usage-calendar-days button,
+      .usage-clock button {
+        min-height: 32px;
+        padding: 0;
+        border: 1px solid transparent;
+        font: inherit;
+        color: var(--usage-ink);
+        font-variant-numeric: tabular-nums;
+      }
+      .usage-calendar-days button:hover,
+      .usage-clock button:hover,
+      .usage-calendar-days .usage-in-range {
+        background: var(--usage-tint);
+      }
+      .usage-calendar-days .usage-other-month {
+        color: #667085;
+      }
+      .usage-clock {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        margin-top: 24px;
+      }
+      .usage-clock-title {
+        display: flex;
+        align-items: center;
+        min-height: 34px;
+      }
+      .usage-range-actions {
+        display: flex;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .usage-range-actions button[type="submit"] {
+        border-color: var(--usage-accent);
+        background: var(--usage-accent);
+        color: #fff;
+      }
+      .usage-range-actions button:disabled {
+        opacity: .48;
+        cursor: not-allowed;
+      }
+      #usageRangeError {
+        margin: 10px 0 0;
+      }
+      @media (max-width: 550px) {
+        .usage-range-controls {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 7px;
+        }
+        .usage-clock {
+          grid-template-columns: repeat(6, minmax(0, 1fr));
+          margin-top: 0;
+        }
       }
       .usage-totals dd {
         margin: 4px 0 0;
-        font-size: 20px;
+        font-size: clamp(16px, 1.65vw, 23px);
         font-weight: 700;
         font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
       }
-      .usage-details summary {
-        cursor: pointer;
+      .usage-chart {
+        margin: 16px 0;
+        padding: 12px 14px 10px;
+        border: 1px solid var(--usage-line);
+        border-radius: 9px;
+        background: #f7fbfa;
+      }
+      .usage-chart-head h3 {
+        margin: 0;
+        font-size: 14px;
+      }
+      .usage-chart-head p {
+        margin: 0;
+        font-size: 12px;
+      }
+      .usage-plot-scroll {
+        overflow-x: auto;
+        padding: 4px 3px 6px;
+      }
+      .usage-plot {
+        display: grid;
+        grid-template-columns: repeat(var(--hours, 24), minmax(8px, 1fr));
+        grid-template-rows: minmax(0, 1fr);
+        align-items: end;
+        gap: 2px;
+        height: 100px;
+        margin-top: 6px;
+        border-bottom: 1px solid #9dbbb4;
+        background: repeating-linear-gradient(
+          to top, transparent 0, transparent calc(25% - 1px), var(--usage-line) calc(25% - 1px), var(--usage-line) 25%
+        );
+      }
+      .usage-bar {
+        display: flex;
+        align-items: end;
+        justify-content: center;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        padding: 0 1px;
+        border: 0;
+        border-radius: 3px 3px 0 0;
+        background: transparent;
+      }
+      .usage-bar > span {
+        display: block;
+        width: 100%;
+        min-height: 2px;
+        height: var(--bar-height);
+        border-radius: 3px 3px 0 0;
+        background: #548e81;
+      }
+      .usage-bar:hover,
+      .usage-bar[aria-pressed="true"] {
+        background: var(--usage-tint);
+      }
+      .usage-bar[aria-pressed="true"] > span {
+        background: var(--usage-ink);
+      }
+      .usage-bar-unknown > span {
+        min-height: 4px;
+        background: repeating-linear-gradient(90deg, #667085 0 2px, transparent 2px 4px);
+      }
+      .usage-panel :focus-visible {
+        outline: 2px solid var(--usage-accent);
+        outline-offset: 2px;
+      }
+      .usage-bar:focus-visible {
+        outline-offset: -2px;
+      }
+      .usage-chart-axis {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 4px;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      .usage-chart-readout {
+        min-height: 1.4em;
+        margin: 6px 0 0;
+        font-size: 12px;
+      }
+      .usage-detail-head {
+        margin: 0 0 8px;
+      }
+      .usage-table-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      @container (max-width: 485px) {
+        .usage-details:not(.show-usage-metrics) :is(td, th):nth-child(n + 4) {
+          display: none;
+        }
       }
       .usage-details .table-wrap {
         max-height: 48vh;
-        margin-top: 10px;
+        border: 1px solid var(--usage-line);
+        border-radius: 8px;
       }
-      .usage-details td {
-        white-space: nowrap;
+      .usage-details td,
+      .usage-details th {
+        padding: 8px 10px;
       }
       .usage-details thead th {
         position: sticky;
         top: 0;
-        background: #f5f6f8;
+        z-index: 1;
+        background: #f1f7f5;
+        color: var(--usage-ink);
+        font-size: 12px;
+      }
+      .usage-details td:first-child {
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .usage-details #usageRows td:nth-child(2) {
+        min-width: 0;
+        max-width: 220px;
+        overflow-wrap: anywhere;
       }
       .usage-details td:nth-child(n + 3),
       .usage-details th:nth-child(n + 3) {
+        white-space: nowrap;
         text-align: right;
         font-variant-numeric: tabular-nums;
+      }
+      .usage-details td:nth-child(3) {
+        font-weight: 700;
+      }
+      .usage-details:not(.show-usage-metrics) :is(td, th):nth-child(n + 6) {
+        display: none;
+      }
+      .usage-panel button[aria-pressed="true"]:not(.usage-bar) {
+        color: var(--usage-ink);
+        background: var(--usage-tint);
+        border-color: #9dbbb4;
       }
       .sessions-panel {
         padding: 0;
@@ -831,19 +1144,75 @@
           aria-labelledby="usageTitle"
           hidden
         >
-          <div class="section-head">
-            <h2 id="usageTitle" data-i18n="usageTitle"></h2>
+          <div class="usage-head">
+            <div>
+              <h2 id="usageTitle" data-i18n="usageTitle"></h2>
+              <p class="muted" data-i18n="usageScope"></p>
+            </div>
             <button
+              type="button"
               id="usageRefresh"
               data-i18n="usageRefresh"
               onclick="loadTokenUsage()"
             ></button>
           </div>
-          <p class="muted" data-i18n="usageScope"></p>
-          <label class="usage-filter">
-            <span data-i18n="usageClientKey"></span>
-            <select id="usageKeyFilter" onchange="renderTokenUsage()" disabled></select>
-          </label>
+          <div class="usage-toolbar">
+            <label class="usage-filter">
+              <span data-i18n="usagePeriod"></span>
+              <select id="usagePeriod" onchange="selectUsagePreset()">
+                <option value="12" data-i18n="usage12Hours"></option>
+                <option value="24" data-i18n="usage24Hours" selected></option>
+                <option value="48" data-i18n="usage48Hours"></option>
+                <option value="custom" data-i18n="usageCustomRange" hidden></option>
+              </select>
+            </label>
+            <label class="usage-filter usage-filter-key">
+              <span data-i18n="usageClientKey"></span>
+              <select id="usageKeyFilter" onchange="selectUsageKey()" disabled></select>
+            </label>
+            <button type="button" class="usage-range-trigger" id="usageCustomRange" aria-haspopup="dialog"
+              onclick="openUsageRange()" data-i18n="usageCustomRange"></button>
+          </div>
+          <p id="usageRangeSummary" class="usage-range-summary" hidden></p>
+          <dialog id="usageRangePicker" class="usage-range-picker"
+            aria-labelledby="usageRangeTitle" aria-describedby="usageRangeNote">
+            <form onsubmit="applyUsageRange(event)">
+              <h3 id="usageRangeTitle" data-i18n="usageCustomRange"></h3>
+              <p id="usageRangeNote" class="usage-range-note muted" data-i18n="usageRangeNote"></p>
+              <div class="usage-range-endpoints">
+                <button type="button" id="usageRangeStart" aria-pressed="true" autofocus onclick="editUsageEndpoint('start')">
+                  <span data-i18n="usageRangeStart"></span>
+                  <strong id="usageRangeStartValue"></strong>
+                </button>
+                <button type="button" id="usageRangeEnd" aria-pressed="false" onclick="editUsageEndpoint('end')">
+                  <span data-i18n="usageRangeEnd"></span>
+                  <strong id="usageRangeEndValue"></strong>
+                </button>
+              </div>
+              <div class="usage-range-controls">
+                <div>
+                  <div class="usage-calendar-head">
+                    <button type="button" data-i18n-aria-label="usagePreviousMonth" onclick="shiftUsageMonth(-1)">‹</button>
+                    <strong id="usageCalendarMonth" aria-live="polite"></strong>
+                    <button type="button" data-i18n-aria-label="usageNextMonth" onclick="shiftUsageMonth(1)">›</button>
+                  </div>
+                  <div id="usageCalendarWeekdays" class="usage-calendar-weekdays muted" aria-hidden="true"></div>
+                  <div id="usageCalendarDays" class="usage-calendar-days" role="group"
+                    aria-labelledby="usageCalendarMonth" onkeydown="navigateUsageCalendar(event)"></div>
+                </div>
+                <div>
+                  <strong id="usageClockTitle" class="usage-clock-title" data-i18n="usageHour"></strong>
+                  <div id="usageClock" class="usage-clock" role="group" aria-labelledby="usageClockTitle"
+                    onkeydown="navigateUsageClock(event)"></div>
+                </div>
+              </div>
+              <p id="usageRangeError" class="error" role="alert" hidden></p>
+              <div class="usage-range-actions">
+                <button type="button" onclick="document.getElementById('usageRangePicker').close()" data-i18n="usageCancelRange"></button>
+                <button type="submit" id="usageApplyRange" data-i18n="usageApplyRange"></button>
+              </div>
+            </form>
+          </dialog>
           <div role="status">
             <p id="usageLoading" class="muted" data-i18n="usageLoading" hidden></p>
             <p id="usageEmpty" class="muted" data-i18n="usageEmpty" hidden></p>
@@ -872,11 +1241,34 @@
                 <dd data-usage-total="reasoning_tokens"></dd>
               </div>
             </dl>
-            <details class="usage-details" open>
-              <summary data-i18n="usageByHour"></summary>
-              <p class="muted" data-i18n="usageExplanation"></p>
-              <div class="table-wrap">
-                <table aria-labelledby="usageTitle">
+            <section class="usage-chart" aria-labelledby="usageChartTitle">
+              <div class="usage-chart-head">
+                <h3 id="usageChartTitle" data-i18n="usageByHour"></h3>
+                <p id="usageChartPeak" class="muted"></p>
+              </div>
+              <div class="usage-plot-scroll">
+                <div id="usageChartTrack">
+                  <div id="usagePlot" class="usage-plot" role="group" aria-labelledby="usageChartTitle" onkeydown="navigateUsagePlot(event)"></div>
+                  <div class="usage-chart-axis muted" aria-hidden="true">
+                    <span id="usageChartFirst"></span>
+                    <span id="usageChartLast"></span>
+                  </div>
+                </div>
+              </div>
+              <p id="usageChartReadout" class="usage-chart-readout muted"></p>
+            </section>
+            <section id="usageDetails" class="usage-details">
+              <div class="usage-detail-head">
+                <strong id="usageTableTitle" data-i18n="usageTableTitle"></strong>
+                <div class="usage-table-actions">
+                  <button type="button" id="usageClearHour" data-i18n="usageClearHour" onclick="selectUsageHour('')" hidden></button>
+                  <button type="button" id="usageMetrics" aria-controls="usageTable" aria-pressed="false" data-i18n="usageMetrics" onclick="toggleUsageMetrics()"></button>
+                </div>
+              </div>
+              <p id="usageExplanation" class="muted" data-i18n="usageExplanation" hidden></p>
+              <p id="usageHourEmpty" class="muted" data-i18n="usageHourEmpty" hidden></p>
+              <div id="usageTable" class="table-wrap" tabindex="0" role="region" aria-label="Token usage" data-i18n-aria-label="usageTableTitle">
+                <table aria-labelledby="usageTableTitle">
                   <thead>
                     <tr>
                       <th scope="col" data-i18n="usageHour"></th>
@@ -892,7 +1284,7 @@
                   <tbody id="usageRows"></tbody>
                 </table>
               </div>
-            </details>
+            </section>
           </div>
         </section>
         <section class="panel sessions-panel">
@@ -1103,7 +1495,21 @@
           sessionsTitle: "归档会话",
           usageTitle: "Token 用量",
           usageRefresh: "刷新",
-          usageScope: "所有代理 · 最近 24 个小时（UTC，含当前小时）",
+          usageScope: "汇总所有代理和账号。时间为 UTC。",
+          usagePeriod: "时间范围",
+          usage12Hours: "最近 12 小时",
+          usage24Hours: "最近 24 小时",
+          usage48Hours: "最近 48 小时",
+          usageCustomRange: "自定义时间",
+          usageRangeStart: "开始时间",
+          usageRangeEnd: "结束时间",
+          usageRangeNote: "时间为 UTC。结束小时不计入，最多可选择 31 天。",
+          usageRangeOrder: "结束时间必须晚于开始时间。",
+          usageRangeLimit: "请选择不超过 31 天的时间范围。",
+          usagePreviousMonth: "上个月",
+          usageNextMonth: "下个月",
+          usageCancelRange: "取消",
+          usageApplyRange: "应用",
           usageLoading: "正在加载 Token 用量…",
           usageEmpty: "此时段没有用量记录。",
           usageError: "无法加载 Token 用量。请刷新重试。",
@@ -1112,7 +1518,16 @@
           usageOutput: "输出",
           usageCached: "缓存",
           usageReasoning: "推理",
-          usageByHour: "按小时和 API 密钥查看（汇总所有账号）",
+          usageByHour: "每小时 Token 用量",
+          usagePeak: "每小时峰值 {count}",
+          usageBar: "{hour}，{count} 个 Token",
+          usageBarUnavailable: "{hour}，用量未知",
+          usageChartHint: "选择柱形以查看该小时的 API 密钥用量。",
+          usageTableTitle: "按小时和 API 密钥",
+          usageClearHour: "显示所有小时",
+          usageMetrics: "详细列",
+          usageHourEmpty: "该小时没有用量记录。",
+          usageKeyEmpty: "此时段没有该 API 密钥的用量记录。",
           usageAllKeys: "所有 API 密钥",
           usageUnknownKey: "未归属的历史用量",
           usageExplanation: "缓存和推理 Token 可能已计入其他列。",
@@ -1263,7 +1678,21 @@
           sessionsTitle: "Archived sessions",
           usageTitle: "Token usage",
           usageRefresh: "Refresh",
-          usageScope: "All proxies · Last 24 hourly intervals (UTC, including the current hour)",
+          usageScope: "Across all proxies and accounts. Times are UTC.",
+          usagePeriod: "Period",
+          usage12Hours: "Last 12 hours",
+          usage24Hours: "Last 24 hours",
+          usage48Hours: "Last 48 hours",
+          usageCustomRange: "Custom range",
+          usageRangeStart: "Start",
+          usageRangeEnd: "End",
+          usageRangeNote: "Times are UTC. The end hour is excluded. Select up to 31 days.",
+          usageRangeOrder: "Choose an end time after the start time.",
+          usageRangeLimit: "Choose a range of 31 days or less.",
+          usagePreviousMonth: "Previous month",
+          usageNextMonth: "Next month",
+          usageCancelRange: "Cancel",
+          usageApplyRange: "Apply",
           usageLoading: "Loading token usage…",
           usageEmpty: "No usage records for this period.",
           usageError: "Could not load token usage. Refresh to retry.",
@@ -1272,7 +1701,16 @@
           usageOutput: "Output",
           usageCached: "Cached",
           usageReasoning: "Reasoning",
-          usageByHour: "By hour and API key (all accounts combined)",
+          usageByHour: "Tokens per hour",
+          usagePeak: "Hourly peak {count}",
+          usageBar: "{hour}, {count} tokens",
+          usageBarUnavailable: "{hour}, usage unavailable",
+          usageChartHint: "Select a bar to see that hour’s usage by API key.",
+          usageTableTitle: "By hour and API key",
+          usageClearHour: "Show all hours",
+          usageMetrics: "More columns",
+          usageHourEmpty: "No usage records for this hour.",
+          usageKeyEmpty: "No usage records for this API key in the selected period.",
           usageAllKeys: "All API keys",
           usageUnknownKey: "Unattributed historical usage",
           usageExplanation: "Cached and reasoning tokens may already be counted in other columns.",
@@ -1381,7 +1819,21 @@
         ru: {
           usageTitle: "Расход токенов",
           usageRefresh: "Обновить",
-          usageScope: "Все прокси · Последние 24 часа по UTC, включая текущий час",
+          usageScope: "По всем прокси и аккаунтам. Время в UTC.",
+          usagePeriod: "Период",
+          usage12Hours: "Последние 12 часов",
+          usage24Hours: "Последние 24 часа",
+          usage48Hours: "Последние 48 часов",
+          usageCustomRange: "Свой период",
+          usageRangeStart: "Начало",
+          usageRangeEnd: "Конец",
+          usageRangeNote: "Время в UTC. Конечный час не входит в отчёт. Максимум 31 день.",
+          usageRangeOrder: "Конец периода должен быть позже начала.",
+          usageRangeLimit: "Выберите период не длиннее 31 дня.",
+          usagePreviousMonth: "Предыдущий месяц",
+          usageNextMonth: "Следующий месяц",
+          usageCancelRange: "Отмена",
+          usageApplyRange: "Применить",
           usageLoading: "Загружается расход токенов…",
           usageEmpty: "За этот период записей о расходе нет.",
           usageError: "Не удалось загрузить расход токенов. Нажмите «Обновить».",
@@ -1390,7 +1842,16 @@
           usageOutput: "Выходные",
           usageCached: "Кешированные",
           usageReasoning: "Токены рассуждения",
-          usageByHour: "По часам и API-ключам — сумма по всем аккаунтам",
+          usageByHour: "Токены по часам",
+          usagePeak: "Максимум за час — {count}",
+          usageBar: "{hour}, токенов: {count}",
+          usageBarUnavailable: "{hour}, расход неизвестен",
+          usageChartHint: "Выберите столбец, чтобы увидеть расход по ключам за этот час.",
+          usageTableTitle: "Расход по часам и ключам",
+          usageClearHour: "Показать все часы",
+          usageMetrics: "Дополнительные столбцы",
+          usageHourEmpty: "За этот час записей о расходе нет.",
+          usageKeyEmpty: "За выбранный период у этого API-ключа нет записей о расходе.",
           usageAllKeys: "Все API-ключи",
           usageUnknownKey: "Исторический расход без привязки к ключу",
           usageExplanation: "Кешированные токены и токены рассуждения могут уже входить в другие столбцы.",
@@ -1431,6 +1892,9 @@
           .forEach(function (node) {
             node.placeholder = t(node.dataset.i18nPlaceholder);
           });
+        document.querySelectorAll("[data-i18n-aria-label]").forEach(function (node) {
+          node.setAttribute("aria-label", t(node.dataset.i18nAriaLabel));
+        });
         if (facets.length) renderFilters();
       }
 
@@ -1905,7 +2369,10 @@
             keyCaptions[normalizeKeyHash(key.client_key_id)] = key.label.trim();
           }
         });
-        if (tokenUsageRows && tokenUsageRows.length) renderTokenUsage();
+        if (!document.getElementById("usageReport").hidden) {
+          updateUsageKeyOptions();
+          renderUsageTable(usageRowsForKey());
+        }
       }
       async function start() {
         try {
@@ -1965,51 +2432,373 @@
         if (key) return (label ? label + " \u00b7 " : "") + key;
         return label || (row.client_key_id ? keyName(row.client_key_id) : t("usageUnknownKey"));
       }
-      function renderTokenUsage() {
+      var usageWindow = null;
+      var usageSelectedHour = "";
+      var usageRequest = 0;
+      var usageHourMs = 3600000;
+      var usageDayMs = 24 * usageHourMs;
+      var usageCustomWindow = null;
+      var usageRangeDraft = null;
+      var usageRangeEndpoint = "start";
+      var usageCalendarCursor = 0;
+
+      function updateUsageKeyOptions() {
         var filter = document.getElementById("usageKeyFilter");
+        var labels = new Map(tokenUsageRows.map(function (row) {
+          return [row.client_key_id || "unknown", usageKeyLabel(row)];
+        }));
         Array.from(filter.options).forEach(function (option) {
-          if (!option.value) return;
-          var row = tokenUsageRows.find(function (item) {
-            return (item.client_key_id || "unknown") === option.value;
-          });
-          if (row) option.textContent = usageKeyLabel(row);
+          if (labels.has(option.value)) option.textContent = labels.get(option.value);
         });
-        var selected = filter.value;
-        var rows = tokenUsageRows.filter(function (row) {
+      }
+
+      function usageRowsForKey() {
+        var selected = document.getElementById("usageKeyFilter").value;
+        return tokenUsageRows.filter(function (row) {
           return !selected || (row.client_key_id || "unknown") === selected;
         });
-        var number = new Intl.NumberFormat(),
-          totals = document.querySelectorAll("[data-usage-total]"),
-          fields = Array.from(totals, function (node) { return node.dataset.usageTotal; }),
-          sums = fields.map(function () { return 0; }),
-          body = document.createDocumentFragment();
-        rows.forEach(function (row) {
-          var tr = document.createElement("tr");
-          var values = fields.map(function (field, index) {
-            sums[index] += row[field];
-            return number.format(row[field]);
-          });
-          var cells = [row.hour_utc.slice(0, 16).replace("T", " "), usageKeyLabel(row)]
-            .concat(values, number.format(row.attempts_without_usage));
-          cells.forEach(function (value) { tr.insertCell().textContent = value; });
-          tr.cells[1].title = [row.principal_id, row.client_key_id].filter(Boolean).join(" · ");
-          body.append(tr);
-        });
-        totals.forEach(function (node, index) { node.textContent = number.format(sums[index]); });
-        document.getElementById("usageRows").replaceChildren(body);
       }
+
+      function usageTime(timestamp) {
+        return new Date(timestamp).toISOString().slice(0, 16).replace("T", " ");
+      }
+
+      function requestedUsageWindow() {
+        var period = document.getElementById("usagePeriod").value;
+        if (period === "custom" && usageCustomWindow) return usageCustomWindow;
+        var end = (Math.floor(Date.now() / usageHourMs) + 1) * usageHourMs;
+        return { hours: Number(period), end: end };
+      }
+
+      function selectUsagePreset() {
+        document.getElementById("usageRangeSummary").hidden = true;
+        void loadTokenUsage();
+      }
+
+      function openUsageRange() {
+        var range = requestedUsageWindow();
+        usageRangeDraft = { start: range.end - range.hours * usageHourMs, end: range.end };
+        editUsageEndpoint("start");
+        document.getElementById("usageRangePicker").showModal();
+      }
+
+      function usageRangeDay(timestamp) {
+        return Math.floor(timestamp / usageDayMs) * usageDayMs;
+      }
+
+      function usageRangeHour(timestamp) {
+        return new Date(timestamp).getUTCHours();
+      }
+
+      function editUsageEndpoint(endpoint) {
+        usageRangeEndpoint = endpoint;
+        usageCalendarCursor = usageRangeDay(usageRangeDraft[endpoint]);
+        renderUsageRange();
+      }
+
+      function usageRangeError(hours) {
+        if (hours <= 0) return "usageRangeOrder";
+        if (hours > 31 * 24) return "usageRangeLimit";
+        return "";
+      }
+
+      function applyUsageRange(event) {
+        event.preventDefault();
+        var hours = (usageRangeDraft.end - usageRangeDraft.start) / usageHourMs;
+        if (usageRangeError(hours)) return;
+        usageCustomWindow = { hours: hours, end: usageRangeDraft.end };
+        document.getElementById("usagePeriod").value = "custom";
+        var summary = document.getElementById("usageRangeSummary");
+        summary.textContent = usageTime(usageRangeDraft.start) + " → " + usageTime(usageRangeDraft.end) + " UTC";
+        summary.hidden = false;
+        document.getElementById("usageRangePicker").close();
+        void loadTokenUsage();
+      }
+
+      function renderUsageRange() {
+        ["start", "end"].forEach(function (endpoint) {
+          var id = endpoint === "start" ? "usageRangeStart" : "usageRangeEnd";
+          document.getElementById(id).setAttribute("aria-pressed", String(usageRangeEndpoint === endpoint));
+          document.getElementById(id + "Value").textContent = usageTime(usageRangeDraft[endpoint]);
+        });
+        var error = usageRangeError((usageRangeDraft.end - usageRangeDraft.start) / usageHourMs);
+        document.getElementById("usageRangeError").textContent = error ? t(error) : "";
+        document.getElementById("usageRangeError").hidden = !error;
+        document.getElementById("usageApplyRange").disabled = !!error;
+        renderUsageCalendar();
+        renderUsageClock();
+      }
+
+      function shiftUsageMonth(offset) {
+        var date = new Date(usageCalendarCursor);
+        var year = date.getUTCFullYear();
+        var month = date.getUTCMonth() + offset;
+        var lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+        usageCalendarCursor = Date.UTC(year, month, Math.min(date.getUTCDate(), lastDay));
+        renderUsageCalendar();
+      }
+
+      function renderUsageCalendar() {
+        var date = new Date(usageCalendarCursor);
+        var month = date.getUTCMonth();
+        var first = Date.UTC(date.getUTCFullYear(), month, 1);
+        var offset = (new Date(first).getUTCDay() + 6) % 7;
+        var firstCell = first - offset * usageDayMs;
+        var selected = usageRangeDay(usageRangeDraft[usageRangeEndpoint]);
+        var start = usageRangeDay(usageRangeDraft.start);
+        var end = usageRangeDay(usageRangeDraft.end);
+        var today = usageRangeDay(Date.now());
+        var monthFormat = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+        var dayFormat = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone: "UTC" });
+        var weekdayFormat = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+        document.getElementById("usageCalendarMonth").textContent = monthFormat.format(first);
+        var weekdays = document.createDocumentFragment();
+        var days = document.createDocumentFragment();
+        for (var index = 0; index < 42; index++) {
+          var day = firstCell + index * usageDayMs;
+          if (index < 7) {
+            var weekday = document.createElement("span");
+            weekday.textContent = weekdayFormat.format(day);
+            weekdays.append(weekday);
+          }
+          var dayDate = new Date(day);
+          var button = document.createElement("button");
+          button.type = "button";
+          button.textContent = dayDate.getUTCDate();
+          button.dataset.day = String(day);
+          button.tabIndex = day === usageCalendarCursor ? 0 : -1;
+          button.setAttribute("aria-label", dayFormat.format(day));
+          button.setAttribute("aria-pressed", String(day === selected));
+          if (day === today) button.setAttribute("aria-current", "date");
+          if (day >= start && day <= end) button.classList.add("usage-in-range");
+          if (dayDate.getUTCMonth() !== month) button.classList.add("usage-other-month");
+          button.addEventListener("click", function (event) {
+            var day = Number(event.currentTarget.dataset.day);
+            var hour = usageRangeHour(usageRangeDraft[usageRangeEndpoint]);
+            usageCalendarCursor = day;
+            usageRangeDraft[usageRangeEndpoint] = day + hour * usageHourMs;
+            renderUsageRange();
+            focusUsageCalendar();
+          });
+          days.append(button);
+        }
+        document.getElementById("usageCalendarWeekdays").replaceChildren(weekdays);
+        document.getElementById("usageCalendarDays").replaceChildren(days);
+      }
+
+      function focusUsageCalendar() {
+        document.querySelector('#usageCalendarDays button[tabindex="0"]')?.focus();
+      }
+
+      function navigateUsageCalendar(event) {
+        var day = Number(event.target.dataset.day);
+        var offset = (new Date(day).getUTCDay() + 6) % 7;
+        var delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -offset, End: 6 - offset }[event.key];
+        if (event.key === "PageUp" || event.key === "PageDown") {
+          var months = event.shiftKey ? 12 : 1;
+          shiftUsageMonth(event.key === "PageUp" ? -months : months);
+        } else if (Number.isInteger(delta)) {
+          usageCalendarCursor = day + delta * usageDayMs;
+          renderUsageCalendar();
+        } else {
+          return;
+        }
+        event.preventDefault();
+        focusUsageCalendar();
+      }
+
+      function renderUsageClock() {
+        var selected = usageRangeHour(usageRangeDraft[usageRangeEndpoint]);
+        var buttons = document.createDocumentFragment();
+        for (var hour = 0; hour < 24; hour++) {
+          var button = document.createElement("button");
+          button.type = "button";
+          button.textContent = String(hour).padStart(2, "0") + ":00";
+          button.dataset.hour = String(hour);
+          button.tabIndex = hour === selected ? 0 : -1;
+          button.setAttribute("aria-pressed", String(hour === selected));
+          button.addEventListener("click", function (event) {
+            var day = usageRangeDay(usageRangeDraft[usageRangeEndpoint]);
+            usageRangeDraft[usageRangeEndpoint] = day + Number(event.currentTarget.dataset.hour) * usageHourMs;
+            renderUsageRange();
+            document.querySelector('#usageClock button[tabindex="0"]')?.focus();
+          });
+          buttons.append(button);
+        }
+        document.getElementById("usageClock").replaceChildren(buttons);
+      }
+
+      function navigateUsageClock(event) {
+        var clock = event.currentTarget;
+        var hour = Number(event.target.dataset.hour);
+        var columns = getComputedStyle(clock).gridTemplateColumns.split(" ").length;
+        var delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns, Home: -hour, End: 23 - hour }[event.key];
+        if (!Number.isInteger(delta)) return;
+        event.preventDefault();
+        var next = clock.children[hour + delta];
+        if (!next) return;
+        clock.querySelector('button[tabindex="0"]').tabIndex = -1;
+        next.tabIndex = 0;
+        next.focus();
+      }
+
+      function selectUsageKey() {
+        usageSelectedHour = "";
+        renderTokenUsage();
+      }
+
+      function selectUsageHour(hour) {
+        var plot = document.getElementById("usagePlot");
+        var previous = plot.querySelector('[aria-pressed="true"]');
+        usageSelectedHour = usageSelectedHour === hour ? "" : hour;
+        plot.querySelectorAll("button").forEach(function (bar) {
+          bar.setAttribute("aria-pressed", String(bar.dataset.hour === usageSelectedHour));
+        });
+        document.getElementById("usageChartReadout").textContent =
+          plot.querySelector('[aria-pressed="true"]')?.title || t("usageChartHint");
+        renderUsageTable(usageRowsForKey());
+        if (!hour) previous?.focus();
+      }
+
+      function toggleUsageMetrics() {
+        var button = document.getElementById("usageMetrics");
+        var show = button.getAttribute("aria-pressed") !== "true";
+        button.setAttribute("aria-pressed", String(show));
+        document.getElementById("usageDetails").classList.toggle("show-usage-metrics", show);
+        document.getElementById("usageExplanation").hidden = !show;
+      }
+
+      function navigateUsagePlot(event) {
+        var bar = event.target;
+        var plot = event.currentTarget;
+        var next = {
+          ArrowLeft: bar.previousElementSibling,
+          ArrowRight: bar.nextElementSibling,
+          Home: plot.firstElementChild,
+          End: plot.lastElementChild,
+        }[event.key];
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
+      }
+
+      function renderUsageChart(rows, number) {
+        var buckets = new Map();
+        var peak = 0;
+        rows.forEach(function (row) {
+          var hour = Date.parse(row.hour_utc);
+          var bucket = buckets.get(hour) || { total: 0, missing: 0, known: false };
+          bucket.total += row.total_tokens;
+          bucket.missing += row.attempts_without_usage;
+          bucket.known = bucket.known || row.attempts > row.attempts_without_usage || row.total_tokens > 0;
+          buckets.set(hour, bucket);
+          peak = Math.max(peak, bucket.total);
+        });
+        var plot = document.getElementById("usagePlot");
+        document.getElementById("usageChartTrack").style.minWidth = usageWindow.hours * 10 + "px";
+        plot.style.setProperty("--hours", usageWindow.hours);
+        document.getElementById("usageChartPeak").textContent = t("usagePeak", { count: number.format(peak) });
+        var first = usageWindow.end - usageWindow.hours * usageHourMs;
+        document.getElementById("usageChartFirst").textContent = usageTime(first);
+        document.getElementById("usageChartLast").textContent = usageTime(usageWindow.end - usageHourMs);
+        var readout = document.getElementById("usageChartReadout");
+        var bars = document.createDocumentFragment();
+        readout.textContent = t("usageChartHint");
+        for (var hour = first; hour < usageWindow.end; hour += usageHourMs) {
+          var bucket = buckets.get(hour);
+          var value = bucket?.total ?? 0;
+          var unknown = bucket?.missing > 0 && !bucket.known;
+          var bar = document.createElement("button");
+          bar.type = "button";
+          bar.className = "usage-bar";
+          bar.dataset.hour = String(hour);
+          bar.tabIndex = hour === usageWindow.end - usageHourMs ? 0 : -1;
+          bar.title = t(unknown ? "usageBarUnavailable" : "usageBar", {
+            hour: usageTime(hour),
+            count: number.format(value),
+          });
+          bar.setAttribute("aria-label", bar.title);
+          bar.setAttribute("aria-pressed", "false");
+          if (unknown) bar.classList.add("usage-bar-unknown");
+          bar.style.setProperty("--bar-height", (peak ? (value / peak) * 100 : 0) + "%");
+          bar.append(document.createElement("span"));
+          bar.addEventListener("focus", function (event) {
+            var previous = plot.querySelector('button[tabindex="0"]');
+            if (previous) previous.tabIndex = -1;
+            var focused = event.currentTarget;
+            focused.tabIndex = 0;
+            readout.textContent = focused.title;
+          });
+          bar.addEventListener("click", function (event) {
+            selectUsageHour(event.currentTarget.dataset.hour);
+          });
+          bars.append(bar);
+        }
+        plot.replaceChildren(bars);
+      }
+
+      function renderUsageTable(rows) {
+        var number = new Intl.NumberFormat();
+        var body = document.createDocumentFragment();
+        var count = 0;
+        rows.forEach(function (row) {
+          if (usageSelectedHour && String(Date.parse(row.hour_utc)) !== usageSelectedHour) return;
+          var tr = document.createElement("tr");
+          var values = [
+            row.total_tokens, row.input_tokens, row.output_tokens, row.cached_tokens,
+            row.reasoning_tokens, row.attempts_without_usage,
+          ].map(function (value) {
+            return number.format(value);
+          });
+          var cells = [usageTime(row.hour_utc), usageKeyLabel(row)].concat(values);
+          cells.forEach(function (value) { tr.insertCell().textContent = value; });
+          tr.cells[1].title = [row.principal_id, row.client_key_id].filter(Boolean).join(" \u00b7 ");
+          body.append(tr);
+          count++;
+        });
+        document.getElementById("usageRows").replaceChildren(body);
+        document.getElementById("usageClearHour").hidden = !usageSelectedHour;
+        document.getElementById("usageTable").hidden = count === 0;
+        var empty = document.getElementById("usageHourEmpty");
+        empty.dataset.i18n = usageSelectedHour ? "usageHourEmpty" : "usageKeyEmpty";
+        empty.textContent = t(empty.dataset.i18n);
+        empty.hidden = count > 0;
+      }
+
+      function renderTokenUsage() {
+        var rows = usageRowsForKey();
+        var number = new Intl.NumberFormat();
+        document.querySelectorAll("[data-usage-total]").forEach(function (node) {
+          var sum = rows.reduce(function (total, row) { return total + row[node.dataset.usageTotal]; }, 0);
+          node.textContent = number.format(sum);
+        });
+        renderUsageChart(rows, number);
+        renderUsageTable(rows);
+      }
+
       async function loadTokenUsage() {
-        var refresh = document.getElementById("usageRefresh"),
-          loading = document.getElementById("usageLoading"),
-          empty = document.getElementById("usageEmpty"),
-          error = document.getElementById("usageError"),
-          report = document.getElementById("usageReport");
+        var request = ++usageRequest;
+        var range = requestedUsageWindow();
+        var hours = range.hours;
+        var end = range.end;
+        var refresh = document.getElementById("usageRefresh");
+        var loading = document.getElementById("usageLoading");
+        var empty = document.getElementById("usageEmpty");
+        var error = document.getElementById("usageError");
+        var report = document.getElementById("usageReport");
+        var filter = document.getElementById("usageKeyFilter");
         refresh.disabled = true;
-        document.getElementById("usageKeyFilter").disabled = true;
+        filter.disabled = true;
         loading.hidden = false;
         empty.hidden = error.hidden = report.hidden = true;
         try {
-          var rows = await api("/usage/hourly?hours=24&group_by=client_key");
+          var query = new URLSearchParams({
+            hours: hours,
+            group_by: "client_key",
+            end: new Date(end).toISOString(),
+          });
+          var rows = await api("/usage/hourly?" + query);
+          if (request !== usageRequest) return;
           if (!Array.isArray(rows)) throw Error("Invalid hourly usage report");
           if (!rows.length) {
             empty.hidden = false;
@@ -2019,23 +2808,28 @@
             return b.hour_utc.localeCompare(a.hour_utc) || usageKeyLabel(a).localeCompare(usageKeyLabel(b));
           });
           tokenUsageRows = rows;
-          var filter = document.getElementById("usageKeyFilter"), selected = filter.value;
+          usageWindow = range;
+          usageSelectedHour = "";
+          var selected = filter.value;
+          var selectedLabel = filter.selectedOptions[0]?.text;
           filter.replaceChildren(new Option(t("usageAllKeys"), ""));
           var keys = new Map();
           rows.forEach(function (row) { keys.set(row.client_key_id || "unknown", row); });
-          keys.forEach(function (row, id) {
-            var name = usageKeyLabel(row);
-            filter.add(new Option(name, id));
-          });
-          if (keys.has(selected)) filter.value = selected;
+          keys.forEach(function (row, id) { filter.add(new Option(usageKeyLabel(row), id)); });
+          if (selected && !keys.has(selected)) filter.add(new Option(selectedLabel, selected));
+          filter.value = selected;
           renderTokenUsage();
           report.hidden = false;
+          var scroll = document.getElementById("usageChartTrack").parentElement;
+          scroll.scrollLeft = scroll.scrollWidth;
         } catch (e) {
-          error.hidden = false;
+          if (request === usageRequest) error.hidden = false;
         } finally {
-          refresh.disabled = false;
-          document.getElementById("usageKeyFilter").disabled = report.hidden;
-          loading.hidden = true;
+          if (request === usageRequest) {
+            refresh.disabled = false;
+            filter.disabled = report.hidden;
+            loading.hidden = true;
+          }
         }
       }
       function facetGroup(n) {

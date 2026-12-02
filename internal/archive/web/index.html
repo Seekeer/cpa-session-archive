@@ -2114,8 +2114,9 @@
       }
       function panelAuth() {
         try {
-          var raw = localStorage.getItem("cli-proxy-auth");
-          if (!raw) return null;
+          var current = localStorage.getItem("cli-proxy-auth:remembered");
+          var raw = current ?? localStorage.getItem("cli-proxy-auth");
+          if (!raw || (current !== null && raw.indexOf("enc::v2::") !== 0)) return null;
           // The panel obfuscates its stored login: enc::v2:: (current panels)
           // is keyed by the host, enc::v1:: (older panels) also by the UA.
           var legacy = raw.indexOf("enc::v1::") === 0;
@@ -2132,7 +2133,7 @@
           }
           var x = JSON.parse(raw),
             s = x.state || x;
-          if (s.apiBase && s.managementKey)
+          if (s.apiBase && s.managementKey && (current === null || s.rememberPassword === true))
             return { base: s.apiBase.replace(/\/$/, ""), key: s.managementKey };
         } catch (e) {}
         return null;

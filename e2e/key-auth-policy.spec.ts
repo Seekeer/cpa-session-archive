@@ -28,7 +28,7 @@ function stateFor(policy: Policy) {
   };
 }
 
-type StoredLogin = "plain" | "v1" | "v2" | "none";
+type StoredLogin = "plain" | "v1" | "v2" | "remembered" | "none";
 
 async function openPage(page: Page, conflict = false, login: StoredLogin = "plain", embedded = false) {
   let policy: Policy = {
@@ -46,7 +46,9 @@ async function openPage(page: Page, conflict = false, login: StoredLogin = "plai
   });
   await page.addInitScript(({ key, format }) => {
     if (format === "none") return;
-    const json = JSON.stringify({ state: { apiBase: location.origin, managementKey: key } });
+    const json = JSON.stringify({
+      state: { apiBase: location.origin, managementKey: key, rememberPassword: true },
+    });
     if (format === "plain") return localStorage.setItem("cli-proxy-auth", json);
     // Same obfuscation as the CPA management panel: v2 is keyed by the host, v1 also by the UA.
     const salt = new TextEncoder().encode(
@@ -54,7 +56,12 @@ async function openPage(page: Page, conflict = false, login: StoredLogin = "plai
     );
     let bin = "";
     new TextEncoder().encode(json).forEach((byte, i) => { bin += String.fromCharCode(byte ^ salt[i % salt.length]); });
-    localStorage.setItem("cli-proxy-auth", "enc::" + format + "::" + btoa(bin));
+    const current = format === "remembered";
+    if (current) localStorage.setItem("cli-proxy-auth", '{"state":{"rememberPassword":false}}');
+    localStorage.setItem(
+      current ? "cli-proxy-auth:remembered" : "cli-proxy-auth",
+      "enc::" + (current ? "v2" : format) + "::" + btoa(bin),
+    );
   }, { key: managementKey, format: login });
   await page.route("**" + resource + "*", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: pageHTML }));
   await page.route("**/v8/management/config/access/api-keys", (route) => route.fulfill({ json: ["sk-e2e-billing", "sk-e2e-team"] }));
@@ -148,7 +155,7 @@ test("a key is limited to the selected auth files and only digests are saved", a
   });
 });
 
-for (const login of ["v1", "v2"] as const) {
+for (const login of ["v1", "v2", "remembered"] as const) {
   test(`the panel's ${login}-obfuscated login is reused without asking for a key`, async ({ page }) => {
     await openPage(page, false, login);
     await expect(page.locator(`.key[data-id="${billing}"]`)).toContainText("Billing bot");

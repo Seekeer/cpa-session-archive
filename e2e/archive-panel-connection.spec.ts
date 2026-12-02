@@ -129,11 +129,11 @@ test("opening the archive directly still accepts a management key", async ({ pag
   await expect(page.locator("#login")).toBeHidden();
 });
 
-for (const format of ["v1", "v2"] as const) {
+for (const format of ["v1", "v2", "remembered"] as const) {
   test(`opening the archive reuses the panel's ${format}-obfuscated login`, async ({ page }) => {
     await page.addInitScript((format) => {
       const json = JSON.stringify({
-        state: { apiBase: location.origin, managementKey: "mock-management-key" },
+        state: { apiBase: location.origin, managementKey: "mock-management-key", rememberPassword: true },
       });
       // Same obfuscation as the CPA management panel: v2 is keyed by the host, v1 also by the UA.
       const salt = new TextEncoder().encode(
@@ -145,7 +145,12 @@ for (const format of ["v1", "v2"] as const) {
       new TextEncoder().encode(json).forEach((byte, i) => {
         bin += String.fromCharCode(byte ^ salt[i % salt.length]);
       });
-      localStorage.setItem("cli-proxy-auth", "enc::" + format + "::" + btoa(bin));
+      const current = format === "remembered";
+      if (current) localStorage.setItem("cli-proxy-auth", '{"state":{"rememberPassword":false}}');
+      localStorage.setItem(
+        current ? "cli-proxy-auth:remembered" : "cli-proxy-auth",
+        "enc::" + (current ? "v2" : format) + "::" + btoa(bin),
+      );
     }, format);
     await page.route("**" + archiveAPI + "/stats", async (route) => {
       if (route.request().headers().authorization === "Bearer mock-management-key") {

@@ -1925,6 +1925,7 @@
         currentRequestID = "",
         currentRequestRecord = null;
       var loadedProcessViews = {};
+      var sessionListRequest = 0;
       var detailSeenContent = new Set();
       var fullTexts = {},
         fullTextSequence = 0,
@@ -2323,6 +2324,7 @@
         return {};
       }
       async function loadKeyMetadata() {
+        var connection = session;
         var results = await Promise.all([
           firstManagementJSON("/v0/management/api-key-aliases"),
           firstManagementJSON(
@@ -2333,6 +2335,7 @@
           ),
           firstManagementJSON("/v8/management/config/access/api-keys"),
         ]);
+        if (connection !== session) return;
         clientKeys = {};
         if (Array.isArray(results[3])) results[3].forEach(function (key) {
           if (typeof key === "string" && key) clientKeys[sha256Hex(key.trim())] = key;
@@ -2364,9 +2367,31 @@
             ];
           if (alias) principalAliases[principal] = alias;
         });
+        document.querySelectorAll("#rows [data-session-identity]").forEach(function (cell) {
+          var row = sessionsByID[decodeURIComponent(cell.dataset.sessionIdentity)];
+          var previous = cell.querySelector("details");
+          var open = previous && previous.open;
+          var focused = cell.contains(document.activeElement);
+          cell.innerHTML = identityCell(row);
+          var details = cell.querySelector("details");
+          if (details) {
+            details.open = Boolean(open);
+            if (focused) details.querySelector("summary").focus();
+          }
+        });
+        if (document.getElementById("drawer").classList.contains("open") && sessionsByID[detailSessionID])
+          renderSessionMeta(sessionsByID[detailSessionID]);
+        document.querySelectorAll("#filters option[data-session-count]").forEach(function (option) {
+          option.textContent = displayText(facetValueLabel(option.closest("select").dataset.facet, option.value)) +
+            " (" + t("sessionCount", { count: option.dataset.sessionCount }) + ")";
+        });
+        updateActiveFilters();
+        refreshUsageKeyLabels();
       }
       async function loadKeyCaptions() {
+        var connection = session;
         var state = await firstManagementJSON("/v0/management/plugins/cpa-key-auth-policy/state");
+        if (connection !== session) return;
         var keys = state && state.policy && state.policy.keys;
         if (!Array.isArray(keys)) return;
         keys.forEach(function (key) {
@@ -2374,57 +2399,69 @@
             keyCaptions[normalizeKeyHash(key.client_key_id)] = key.label.trim();
           }
         });
-        if (!document.getElementById("usageReport").hidden) {
-          updateUsageKeyOptions();
-          renderUsageTable(usageRowsForKey());
-        }
+        refreshUsageKeyLabels();
+      }
+      function refreshUsageKeyLabels() {
+        if (document.getElementById("usageReport").hidden) return;
+        updateUsageKeyOptions();
+        renderUsageTable(usageRowsForKey());
+      }
+      async function loadStatistics(connection) {
+        var st = await api("/stats");
+        if (connection !== session) return;
+        document.getElementById("cards").innerHTML = [
+          [t("storageUsed"), fmt(st.compressed_bytes)],
+          ["Session", st.sessions],
+          [t("records"), st.records],
+        ]
+          .map(function (item) {
+            return (
+              '<div class="card"><div class="muted">' +
+              item[0] +
+              '</div><div class="num">' +
+              item[1] +
+              "</div></div>"
+            );
+          })
+          .join("");
+      }
+      async function loadFacets(connection) {
+        var data = await api("/facets");
+        if (connection !== session) return;
+        facets = data;
+        renderFilters();
+        filterFacetNames();
+      }
+      function startUsage() {
+        document.getElementById("usagePanel").hidden = false;
+        void loadKeyMetadata().catch(console.error);
+        void loadKeyCaptions();
+        void loadTokenUsage();
       }
       async function start() {
+        var connection = session;
+        var login = document.getElementById("login");
+        var notice = document.getElementById("panelConnectionError");
+        notice.hidden = true;
         try {
-          // Optional captions never delay the archive or token report.
-          void loadKeyCaptions();
-          // These independent endpoints previously ran one after another,
-          // making the page wait for several management-proxy round trips
-          // before the first session row appeared.
-          var startup = await Promise.all([
-            api("/stats"),
-            api("/facets"),
-            loadKeyMetadata(),
-          ]);
-          var st = startup[0];
-          facets = startup[1];
-          document.getElementById("login").hidden = true;
-          document.getElementById("cards").innerHTML = [
-            [t("storageUsed"), fmt(st.compressed_bytes)],
-            ["Session", st.sessions],
-            [t("records"), st.records],
-          ]
-            .map(function (item) {
-              return (
-                '<div class="card"><div class="muted">' +
-                item[0] +
-                '</div><div class="num">' +
-                item[1] +
-                "</div></div>"
-              );
-            })
-            .join("");
-          renderFilters();
-          // Usage is independent of session browsing: a slow or failed session
-          // query must not prevent the hourly report from appearing.
-          document.getElementById("usagePanel").hidden = false;
-          void loadTokenUsage();
-          await loadSessions();
+          // Read the first page before aggregating facets across the archive.
+          var sessions = loadSessions();
+          startUsage();
+          await sessions;
+          if (connection !== session) return;
+          login.hidden = true;
+          void loadStatistics(connection).catch(console.error);
+          void loadFacets(connection).catch(console.error);
           await route();
         } catch (e) {
+          if (connection !== session) return;
           var status = e && e.message ? e.message : "unknown";
           if (usePanelConnection) {
-            var notice = document.getElementById("panelConnectionError");
             notice.textContent = t("panelConnectionFailed", { status: status });
             notice.hidden = false;
             return;
           }
-          document.getElementById("login").hidden = false;
+          login.hidden = false;
           document.getElementById("loginError").textContent = t("loginFailed", {
             status: status,
           });
@@ -2963,7 +3000,7 @@
                       return (
                         '<option value="' +
                         esc(x.value) +
-                        '">' +
+                        '" data-session-count="' + esc(x.sessions) + '">' +
                         esc(facetValueLabel(n, x.value)) +
                         " (" +
                         t("sessionCount", { count: x.sessions }) +
@@ -3043,6 +3080,8 @@
         document.getElementById("activeCount").textContent = active.length;
       }
       async function loadSessions() {
+        var connection = session;
+        var request = ++sessionListRequest;
         var q = new URLSearchParams();
         document.querySelectorAll("[data-facet]").forEach(function (node) {
           if (node.value) q.set(node.dataset.facet, node.value);
@@ -3053,6 +3092,7 @@
           t("loadingSessions"),
           sqlTemplates.sessions,
         );
+        if (connection !== session || request !== sessionListRequest) return;
         rows.forEach(function (row) {
           sessionsByID[row.session_id] = row;
         });
@@ -3092,7 +3132,8 @@
                   '</div><div class="conversation-meta">' +
                   sessionBadges.join("") +
                   esc(meta) +
-                  "</div></td><td>" +
+                  '</div></td><td data-session-identity="' +
+                  encodeURIComponent(row.session_id) + '">' +
                   identityCell(row) +
                   "</td><td>" +
                   esc(row.model || "—") +
@@ -3118,6 +3159,14 @@
       function openSession(id) {
         location.hash = "#/sessions/" + encodeURIComponent(id);
       }
+      function renderSessionMeta(summary) {
+        document.getElementById("detailMeta").textContent = [
+          identityName(summary),
+          summary.last_at && localTime(summary.last_at),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      }
       async function showSession(id) {
         var selected = sessionsByID[id] || {};
         detailSessionID = id;
@@ -3130,12 +3179,7 @@
         document.getElementById("detailTitle").textContent = displayText(
           selected.summary || selected.project || t("untitled"),
         );
-        document.getElementById("detailMeta").textContent = [
-          identityName(selected),
-          selected.last_at && localTime(selected.last_at),
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        renderSessionMeta(selected);
         document.getElementById("listView").style.display = "none";
         document.getElementById("requestView").classList.remove("open");
         document.getElementById("turnView").classList.remove("open");

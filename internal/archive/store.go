@@ -122,6 +122,10 @@ func OpenStore(path string, storeUpstream bool) (*Store, error) {
 		_ = db.Close()
 		return nil, e
 	}
+	if _, e = db.Exec(`CREATE INDEX IF NOT EXISTS idx_session_summaries_last_at ON session_summaries(last_at DESC,session_id)`); e != nil {
+		_ = db.Close()
+		return nil, e
+	}
 	for _, q := range []string{"ALTER TABLE records ADD COLUMN original_ref TEXT", "ALTER TABLE records ADD COLUMN upstream_ref TEXT", "ALTER TABLE records ADD COLUMN response_ref TEXT", "ALTER TABLE records ADD COLUMN facets_json TEXT", "ALTER TABLE records ADD COLUMN summary TEXT", "ALTER TABLE records ADD COLUMN response_preview TEXT", "ALTER TABLE records ADD COLUMN principal_id TEXT", "ALTER TABLE records ADD COLUMN credential_hash TEXT", "ALTER TABLE session_summaries ADD COLUMN principal_id TEXT NOT NULL DEFAULT ''"} {
 		_, _ = db.Exec(q)
 	}
@@ -484,7 +488,7 @@ func (s *Store) Sessions(ctx context.Context, limit int) ([]SessionSummary, erro
 		s.model,s.project,s.summary,
 		COALESCE((SELECT GROUP_CONCAT(value,CHAR(31)) FROM session_facets f WHERE f.session_id=s.session_id AND f.name='request.kind'),''),
 		COALESCE((SELECT GROUP_CONCAT(value,CHAR(31)) FROM session_facets f WHERE f.session_id=s.session_id AND f.name='thread.source'),'')
-		FROM session_summaries s ORDER BY s.last_at DESC LIMIT ?`, limit)
+		FROM session_summaries s ORDER BY s.last_at DESC,s.session_id LIMIT ?`, limit)
 	if e != nil {
 		return nil, e
 	}
@@ -523,7 +527,7 @@ func (s *Store) SessionsFiltered(ctx context.Context, limit int, filters map[str
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
-	q += ` ORDER BY s.last_at DESC LIMIT ?`
+	q += ` ORDER BY s.last_at DESC,s.session_id LIMIT ?`
 	args = append(args, limit)
 	rows, e := s.DB.QueryContext(ctx, q, args...)
 	if e != nil {

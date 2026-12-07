@@ -4,14 +4,11 @@ const resource = "/v0/resource/plugins/cpa-session-archive/index.html";
 const archiveAPI = "/v0/management/plugins/cpa-session-archive";
 const panelPath = "/mock-panel.html";
 
-test("the embedded archive opens sessions and exports through the panel without a key", async ({
-  page,
-}) => {
-  await page.route("**" + panelPath, (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: `<!doctype html><html lang="en"><body>
-        <iframe id="archive"></iframe>
+function archivePanelFixture() {
+  return {
+    contentType: "text/html",
+    body: `<!doctype html><html lang="en"><body style="margin:0">
+        <iframe id="archive" style="border:0;width:100%;height:100vh"></iframe>
         <script>
           const frame = document.getElementById("archive");
           addEventListener("message", async (event) => {
@@ -24,7 +21,14 @@ test("the embedded archive opens sessions and exports through the panel without 
           });
           frame.src = "${resource}?cpa-panel-connection=1";
         </script></body></html>`,
-    }),
+  };
+}
+
+test("the embedded archive opens sessions and exports through the panel without a key", async ({
+  page,
+}) => {
+  await page.route("**" + panelPath, (route) =>
+    route.fulfill(archivePanelFixture()),
   );
   const frameRequests: string[] = [];
   const panelRequests: string[] = [];
@@ -73,6 +77,41 @@ test("a panel request failure appears without offering a second login", async ({
   await expect(archive.locator("#login")).toBeHidden();
 });
 
+test("the first session rows appear while statistics, filters and key metadata are pending", async ({
+  page,
+}, testInfo) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let sessionQueries = 0;
+  await page.route("**" + archiveAPI + "/sessions?**", (route) => {
+    sessionQueries++;
+    return route.continue();
+  });
+  await page.route(/\/(stats|facets|api-key-aliases)$/, async (route) => {
+    await pending;
+    await route.continue();
+  });
+  await page.route("**" + panelPath, (route) => route.fulfill(archivePanelFixture()));
+  try {
+    await page.goto(panelPath);
+    const archive = page.frameLocator("#archive");
+    const firstSession = archive.locator("#rows tr").first();
+    await expect(firstSession).toContainText("mock-long-project");
+    await expect(archive.locator("#cards .card")).toHaveCount(0);
+    if (process.env.ARCHIVE_STARTUP_SCREENSHOT) {
+      await firstSession.scrollIntoViewIfNeeded();
+      await page.locator("#archive").screenshot({ path: testInfo.outputPath("sessions-before-statistics.png") });
+    }
+    release();
+    await expect(archive.locator("#cards .card")).toHaveCount(3);
+    await expect(archive.locator("#filters [data-facet]").first()).toBeVisible();
+    await expect(firstSession.locator(".key-pill")).toHaveText("长文本测试 Key");
+    expect(sessionQueries).toBe(1);
+  } finally {
+    release();
+  }
+});
+
 test("hourly usage remains available when the session query stalls and fails", async ({ page }) => {
   let releaseSessions!: () => void;
   const pendingSessions = new Promise<void>((resolve) => { releaseSessions = resolve; });
@@ -110,6 +149,30 @@ test("hourly usage remains available when the session query stalls and fails", a
     await expect(archive.locator("#login")).toBeHidden();
   } finally {
     releaseSessions();
+  }
+});
+
+test("the standalone archive loads hourly usage while its session query stalls", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**" + archiveAPI + "/sessions?**", async (route) => {
+    await pending;
+    await route.fulfill({ status: 502 });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("cli-proxy-auth", JSON.stringify({ state: {
+      apiBase: location.origin, managementKey: "mock-management-key",
+    } }));
+  });
+  try {
+    await page.goto(resource);
+    await expect(page.locator("#usageRows tr")).toHaveCount(3);
+    await expect(page.locator("#login")).toBeHidden();
+    release();
+    await expect(page.locator("#loginError")).toContainText("502");
+    await expect(page.locator("#usageRows tr")).toHaveCount(3);
+  } finally {
+    release();
   }
 });
 

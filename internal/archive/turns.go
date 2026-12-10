@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -56,25 +57,23 @@ type turnGroup struct {
 }
 
 func (s *Store) SessionTurnPage(ctx context.Context, sessionID string, limit, offset int, order string) (TurnPage, error) {
-	groups, err := s.sessionTurnGroups(ctx, sessionID)
+	summaries, err := s.sessionTurnSummaries(ctx, sessionID)
 	if err != nil {
 		return TurnPage{}, err
 	}
-	if strings.EqualFold(order, "desc") {
-		for left, right := 0, len(groups)-1; left < right; left, right = left+1, right-1 {
-			groups[left], groups[right] = groups[right], groups[left]
-		}
-	}
-	out := TurnPage{Turns: []TurnSummary{}, Total: len(groups), Limit: limit, Offset: offset}
-	if offset >= len(groups) {
+	out := TurnPage{Turns: []TurnSummary{}, Total: len(summaries), Limit: limit, Offset: offset}
+	if offset >= len(summaries) {
 		return out, nil
 	}
-	end := offset + limit
-	if end > len(groups) {
-		end = len(groups)
-	}
-	for _, group := range groups[offset:end] {
-		out.Turns = append(out.Turns, group.summary)
+	desc := strings.EqualFold(order, "desc")
+	for i := offset; i < offset+min(limit, len(summaries)-offset); i++ {
+		index := i
+		if desc {
+			index = len(summaries) - 1 - i
+		}
+		summary := summaries[index]
+		summary.ToolNames = slices.Clone(summary.ToolNames)
+		out.Turns = append(out.Turns, summary)
 	}
 	return out, nil
 }
@@ -176,9 +175,13 @@ func (s *Store) fullTurnUserText(ctx context.Context, group turnGroup) string {
 }
 
 func (s *Store) sessionTurnGroups(ctx context.Context, sessionID string) ([]turnGroup, error) {
+	return readSessionTurnGroups(ctx, s.DB, sessionID)
+}
+
+func readSessionTurnGroups(ctx context.Context, q queryContext, sessionID string) ([]turnGroup, error) {
 	table := "records"
 	var projected int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM turn_records WHERE session_id=?`, sessionID).Scan(&projected); err == nil && projected > 0 {
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM turn_records WHERE session_id=?)`, sessionID).Scan(&projected); err == nil && projected > 0 {
 		// Prefer the narrow projection as soon as it contains this session.
 		// Active sessions can gain a record between two COUNT queries; requiring
 		// exact equality made a single in-flight row fall back to the wide
@@ -194,7 +197,7 @@ func (s *Store) sessionTurnGroups(ctx context.Context, sessionID string) ([]turn
 			COALESCE(json_extract(r.facets_json,'$."tool.name"'),'[]'),
 			COALESCE(json_extract(r.facets_json,'$."request.kind"'),'[]')`
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT
+	rows, err := q.QueryContext(ctx, `SELECT
 		r.request_id,COALESCE(r.key_id,''),COALESCE(r.principal_id,''),COALESCE(r.credential_hash,''),
 		COALESCE((SELECT alias FROM credential_principals p WHERE p.principal_id=r.principal_id AND alias<>'' ORDER BY updated_at DESC LIMIT 1),''),
 		COALESCE(r.summary,''),COALESCE(r.response_preview,''),

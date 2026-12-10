@@ -17,6 +17,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	timeout := flags.Duration("timeout", 2*time.Minute, "online backup timeout")
 	retryInterval := flags.Duration("retry-interval", 25*time.Millisecond, "busy retry interval")
 	pagesPerStep := flags.Int("pages-per-step", 1024, "SQLite pages copied between deadline checks (maximum 4096)")
+	repackHistory := flags.Bool("repack-history", false, "pack session history in the new backup")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		fmt.Fprintln(stderr, publicFailure(errInvalidArguments))
 		return 2
@@ -27,6 +28,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Timeout:       *timeout,
 		RetryInterval: *retryInterval,
 		PagesPerStep:  *pagesPerStep,
+		RepackHistory: *repackHistory,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, publicFailure(err))

@@ -4,11 +4,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	_ "github.com/mattn/go-sqlite3"
 	"io"
 	"log"
@@ -24,6 +23,7 @@ type Store struct {
 	StoreUpstream bool
 	digestMu      sync.Mutex
 	digestQueue   map[string]struct{}
+	turnPages     turnPageCache
 }
 type SessionSummary struct {
 	SessionID        string   `json:"session_id"`
@@ -236,6 +236,10 @@ func OpenStore(path string, storeUpstream bool) (*Store, error) {
 		SELECT 1,2,sequence FROM archive_ingest_clock WHERE id=1`); e != nil {
 		return nil, e
 	}
+	if _, e = db.Exec(turnCacheSchema); e != nil {
+		_ = db.Close()
+		return nil, e
+	}
 	s := &Store{DB: db, DBPath: path, StoreUpstream: storeUpstream}
 	return s, nil
 }
@@ -276,31 +280,42 @@ func putBlob(tx *sql.Tx, b Blob) error {
 	return putBlobContext(context.Background(), tx, b)
 }
 func putBlobContext(ctx context.Context, tx *sql.Tx, b Blob) error {
-	_, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO blobs(hash,media_type,raw_size,codec,data) VALUES(?,?,?,'gzip',?)`, b.Hash, b.MediaType, b.RawSize, gzipBytes(b.Data))
-	return e
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM blobs WHERE hash=?)`, b.Hash).Scan(&exists); err != nil || exists {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO blobs(hash,media_type,raw_size,codec,data) VALUES(?,?,?,'gzip',?)`, b.Hash, b.MediaType, b.RawSize, gzipBytes(b.Data))
+	return err
 }
 func putPayload(tx *sql.Tx, raw []byte) (string, error) {
 	return putPayloadContext(context.Background(), tx, raw)
 }
 func putPayloadContext(ctx context.Context, tx *sql.Tx, raw []byte) (string, error) {
+	return putCompactedPayload(ctx, tx, raw, false)
+}
+
+func putCompactedPayload(ctx context.Context, tx *sql.Tx, raw []byte, request bool) (string, error) {
 	if len(raw) == 0 {
 		return "", nil
 	}
-	manifest, blobs, e := CompactPayload(raw)
+	manifest, blobs, e := compactPayload(raw, request)
 	if e != nil {
 		return "", e
 	}
+	return putManifest(ctx, tx, manifest, blobs)
+}
+
+func putManifest(ctx context.Context, tx *sql.Tx, manifest []byte, blobs []Blob) (string, error) {
 	for _, b := range blobs {
-		if e = putBlobContext(ctx, tx, b); e != nil {
-			return "", e
+		if err := putBlobContext(ctx, tx, b); err != nil {
+			return "", err
 		}
 	}
-	sum := sha256.Sum256(manifest)
-	mb := Blob{Hash: "sha256:" + hex.EncodeToString(sum[:]), RawSize: int64(len(manifest)), MediaType: "application/vnd.cpa.archive-manifest+json", Data: manifest}
-	if e = putBlobContext(ctx, tx, mb); e != nil {
-		return "", e
+	root := newBlob(manifest, "application/vnd.cpa.archive-manifest+json")
+	if err := putBlobContext(ctx, tx, root); err != nil {
+		return "", err
 	}
-	return mb.Hash, nil
+	return root.Hash, nil
 }
 func (s *Store) PutBatch(batch []Record) error {
 	return s.putBatch(batch, false)
@@ -350,13 +365,13 @@ func (s *Store) putBatch(batch []Record, insertOnly bool) error {
 			}
 		}
 		resolveIdentity(&r, identityIndex)
-		orig, e := putPayload(tx, r.OriginalRequest)
+		orig, e := putCompactedPayload(context.Background(), tx, r.OriginalRequest, true)
 		if e != nil {
 			return e
 		}
 		up := ""
 		if s.StoreUpstream {
-			up, e = putPayload(tx, r.UpstreamRequest)
+			up, e = putCompactedPayload(context.Background(), tx, r.UpstreamRequest, true)
 			if e != nil {
 				return e
 			}
@@ -929,12 +944,26 @@ func (item archiveExportRow) residentBytes() int {
 }
 
 func (s *Store) encodeArchiveExportRow(ctx context.Context, enc *json.Encoder, dst io.Writer, item archiveExportRow, payloadCache *archivePayloadCache) error {
+	if err := item.loadTrainingPayloads(ctx, s.DB, payloadCache); err != nil {
+		return err
+	}
+	training := TrainingRecord{SchemaVersion: 2, SessionID: item.record.SessionID, RequestID: item.record.RequestID, StartedAt: item.record.StartedAt, CompletedAt: item.record.CompletedAt, KeyID: item.record.KeyID, PrincipalID: item.record.PrincipalID, CredentialHash: item.record.CredentialHash, PrincipalAlias: item.record.PrincipalAlias, RequestedModel: item.record.RequestedModel, Model: item.record.Model, Outcome: item.record.Outcome, StatusCode: item.record.StatusCode, Metadata: item.record.Metadata, Facets: item.record.Facets, Request: decodedPayload(item.record.OriginalRequest), Response: decodedPayload(item.record.Response)}
+	if err := enc.Encode(training); err != nil {
+		return err
+	}
+	if f, ok := dst.(interface{ Flush() }); ok {
+		f.Flush()
+	}
+	return nil
+}
+
+func (item *archiveExportRow) loadTrainingPayloads(ctx context.Context, q queryContext, payloadCache *archivePayloadCache) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	var err error
 	if item.or != "" {
-		item.record.OriginalRequest, err = loadPayloadWithCache(ctx, s.DB, item.or, payloadCache)
+		item.record.OriginalRequest, err = loadPayloadWithCache(ctx, q, item.or, payloadCache)
 	} else {
 		item.record.OriginalRequest = gunzipBytes(item.oldO)
 	}
@@ -945,7 +974,7 @@ func (s *Store) encodeArchiveExportRow(ctx context.Context, enc *json.Encoder, d
 	// upstream payload merely to discard it; this is particularly expensive for
 	// historical proxy records and cannot affect the emitted JSONL bytes.
 	if item.rr != "" {
-		item.record.Response, err = loadPayloadWithCache(ctx, s.DB, item.rr, payloadCache)
+		item.record.Response, err = loadPayloadWithCache(ctx, q, item.rr, payloadCache)
 	} else {
 		item.record.Response = gunzipBytes(item.oldR)
 	}
@@ -954,13 +983,6 @@ func (s *Store) encodeArchiveExportRow(ctx context.Context, enc *json.Encoder, d
 	}
 	_ = json.Unmarshal([]byte(item.metadata), &item.record.Metadata)
 	_ = json.Unmarshal([]byte(item.facets), &item.record.Facets)
-	training := TrainingRecord{SchemaVersion: 2, SessionID: item.record.SessionID, RequestID: item.record.RequestID, StartedAt: item.record.StartedAt, CompletedAt: item.record.CompletedAt, KeyID: item.record.KeyID, PrincipalID: item.record.PrincipalID, CredentialHash: item.record.CredentialHash, PrincipalAlias: item.record.PrincipalAlias, RequestedModel: item.record.RequestedModel, Model: item.record.Model, Outcome: item.record.Outcome, StatusCode: item.record.StatusCode, Metadata: item.record.Metadata, Facets: item.record.Facets, Request: decodedPayload(item.record.OriginalRequest), Response: decodedPayload(item.record.Response)}
-	if err = enc.Encode(training); err != nil {
-		return err
-	}
-	if f, ok := dst.(interface{ Flush() }); ok {
-		f.Flush()
-	}
 	return nil
 }
 
@@ -1074,7 +1096,7 @@ func payloadBlobReferences(raw []byte) (refs, jsonRefs []string, ok bool) {
 		case map[string]any:
 			if hash, valid := x["$cpa_blob"].(string); valid && hash != "" {
 				refs = append(refs, hash)
-				if encoding, _ := x["encoding"].(string); encoding == "json" {
+				if encoding, _ := x["encoding"].(string); encoding == "json" || encoding == historyEncoding {
 					jsonRefs = append(jsonRefs, hash)
 				}
 				return
@@ -1308,7 +1330,7 @@ func (s *Store) MigrateLegacy(ctx context.Context) error {
 				if decodeErr != nil {
 					return decodeErr
 				}
-				or, writeErr := putPayloadContext(ctx, tx, original)
+				or, writeErr := putCompactedPayload(ctx, tx, original, true)
 				if writeErr != nil {
 					return writeErr
 				}
@@ -1318,7 +1340,7 @@ func (s *Store) MigrateLegacy(ctx context.Context) error {
 					if decodeErr != nil {
 						return decodeErr
 					}
-					ur, writeErr = putPayloadContext(ctx, tx, upstream)
+					ur, writeErr = putCompactedPayload(ctx, tx, upstream, true)
 					if writeErr != nil {
 						return writeErr
 					}
@@ -1349,8 +1371,17 @@ func (s *Store) GC() (int64, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
+	deleted, err := collectUnusedBlobs(context.Background(), tx)
+	if err != nil {
+		return 0, err
+	}
+	return deleted, tx.Commit()
+}
+
+func collectUnusedBlobs(ctx context.Context, tx *sql.Tx) (int64, error) {
 	reachable := map[string]bool{}
-	rows, err := tx.Query(`SELECT original_ref FROM records WHERE original_ref!='' UNION SELECT upstream_ref FROM records WHERE upstream_ref!='' UNION SELECT response_ref FROM records WHERE response_ref!=''`)
+	inspected := map[string]bool{}
+	rows, err := tx.QueryContext(ctx, `SELECT original_ref FROM records WHERE original_ref!='' UNION SELECT upstream_ref FROM records WHERE upstream_ref!='' UNION SELECT response_ref FROM records WHERE response_ref!=''`)
 	if err != nil {
 		return 0, err
 	}
@@ -1363,27 +1394,35 @@ func (s *Store) GC() (int64, error) {
 		}
 		queue = append(queue, hash)
 	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
 	if err = rows.Close(); err != nil {
 		return 0, err
 	}
 	for len(queue) > 0 {
 		hash := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
-		if reachable[hash] {
+		if inspected[hash] {
 			continue
 		}
+		inspected[hash] = true
 		reachable[hash] = true
-		var codec string
-		var data []byte
-		if err = tx.QueryRow(`SELECT codec,data FROM blobs WHERE hash=?`, hash).Scan(&codec, &data); err != nil {
+		data, err := loadBlobWithQuery(ctx, tx, hash)
+		if err != nil {
 			return 0, err
 		}
-		if codec == "gzip" {
-			data = gunzipBytes(data)
+		refs, jsonRefs, ok := payloadBlobReferences(data)
+		if !ok {
+			return 0, fmt.Errorf("invalid CAS manifest")
 		}
-		queue = append(queue, nestedBlobRefs(data)...)
+		for _, ref := range refs {
+			reachable[ref] = true
+		}
+		queue = append(queue, jsonRefs...)
 	}
-	all, err := tx.Query(`SELECT hash FROM blobs`)
+	all, err := tx.QueryContext(ctx, `SELECT hash FROM blobs`)
 	if err != nil {
 		return 0, err
 	}
@@ -1397,46 +1436,24 @@ func (s *Store) GC() (int64, error) {
 		if !reachable[hash] {
 			stale = append(stale, hash)
 		}
+		delete(reachable, hash)
+	}
+	if err = all.Err(); err != nil {
+		all.Close()
+		return 0, err
 	}
 	if err = all.Close(); err != nil {
 		return 0, err
 	}
+	if len(reachable) != 0 {
+		return 0, fmt.Errorf("missing referenced CAS blobs")
+	}
 	for _, hash := range stale {
-		if _, err = tx.Exec(`DELETE FROM blobs WHERE hash=?`, hash); err != nil {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM blobs WHERE hash=?`, hash); err != nil {
 			return 0, err
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return 0, err
-	}
 	return int64(len(stale)), nil
-}
-
-func nestedBlobRefs(raw []byte) []string {
-	var root any
-	if json.Unmarshal(raw, &root) != nil {
-		return nil
-	}
-	var out []string
-	var walk func(any)
-	walk = func(value any) {
-		switch item := value.(type) {
-		case []any:
-			for _, child := range item {
-				walk(child)
-			}
-		case map[string]any:
-			if hash, ok := item["$cpa_blob"].(string); ok && hash != "" {
-				out = append(out, hash)
-				return
-			}
-			for _, child := range item {
-				walk(child)
-			}
-		}
-	}
-	walk(root)
-	return out
 }
 
 var _ = errors.Is

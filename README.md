@@ -408,6 +408,37 @@ The same data is available through `GET /v1/facets` and arbitrary facet query pa
 
 The collector migrates the v0.1 inline-gzip schema online. Old payload columns are nulled after their CAS manifests are committed. SQLite can reuse freed pages without an immediate blocking VACUUM.
 
+New requests store top-level `messages` and `input` arrays of at least 16 items
+as content-addressed blocks. Repeated blocks are shared across requests, and
+the collector reconstructs the original normalized JSON when reading them.
+
+The collector batches CAS reads in stable snapshot exports and reuses decoded
+blobs within each batch. Session pages cache turn summaries in bounded memory
+after the first read. New requests, projection updates, and alias changes
+invalidate the affected cached pages.
+
+To reclaim disk space in an existing CAS archive, use the backup utility from
+the same release as the collector:
+
+```bash
+cpa-session-archive-backup --source /data/archive.sqlite \
+  --destination /backup/archive-repacked.sqlite --repack-history --timeout 2h
+```
+
+The command takes a consistent SQLite backup including committed WAL data. It
+repacks original and stored upstream requests in the private copy, checks that
+each rewritten request restores identically, removes unreferenced blobs and
+vacuums the copy. It preserves ingest fences and checks SQLite integrity before
+publishing the new file. The result includes record and session counts, final
+size, file SHA-256, and repack counts. Allow space for the clone and temporary
+SQLite files. Legacy inline-gzip rows are preserved by this command.
+
+To use the result as the new archive, stop collector writes before taking the
+final copy and start a collector from this release or newer against the repacked
+file. Keep the original file for rollback. Older collectors cannot expand
+history blocks, and writes committed after the backup snapshot are absent from
+the copy.
+
 ## Interaction contract and E2E test tree
 
 The following tree is the product contract for every expected user-visible

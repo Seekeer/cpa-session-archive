@@ -12,6 +12,8 @@ import (
 
 const inlineThreshold = 1024
 const subtreeThreshold = 16 << 10
+const historyBlockSize = 16
+const historyEncoding = "json-array-blocks"
 
 type Blob struct {
 	Hash      string
@@ -29,6 +31,10 @@ type blobRef struct {
 var noiseKeys = map[string]bool{"encrypted_content": true, "internal_chat_message_metadata_passthrough": true}
 
 func CompactPayload(raw []byte) ([]byte, []Blob, error) {
+	return compactPayload(raw, false)
+}
+
+func compactPayload(raw []byte, request bool) ([]byte, []Blob, error) {
 	if len(raw) == 0 {
 		return nil, nil, nil
 	}
@@ -45,7 +51,11 @@ func CompactPayload(raw []byte) ([]byte, []Blob, error) {
 	// SSE framing. A successful first Decode does not make that one payload.
 	if err := dec.Decode(&v); err == nil && len(bytes.TrimSpace(raw[dec.InputOffset():])) == 0 {
 		blobs := map[string]Blob{}
-		v = compactValue(v, 0, blobs)
+		if object, ok := v.(map[string]any); request && ok {
+			compactRequest(object, blobs)
+		} else {
+			v = compactValue(v, 0, blobs)
+		}
 		m, err := json.Marshal(v)
 		return m, blobSlice(blobs), err
 	}
@@ -95,6 +105,43 @@ func ExpandPayload(manifest []byte, load func(string) ([]byte, error)) ([]byte, 
 
 type rawPayload string
 
+func isHistoryField(key string) bool {
+	return key == "messages" || key == "input"
+}
+
+func compactRequest(object map[string]any, blobs map[string]Blob) {
+	for key, value := range object {
+		if noiseKeys[strings.ToLower(key)] {
+			delete(object, key)
+			continue
+		}
+		if history, ok := value.([]any); isHistoryField(key) && ok && len(history) >= historyBlockSize {
+			for i, item := range history {
+				history[i] = compactValue(item, 2, blobs)
+			}
+			object[key] = storeHistoryBlocks(history, blobs)
+			continue
+		}
+		object[key] = compactValue(value, 1, blobs)
+	}
+}
+
+func storeHistoryBlocks(history []any, blobs map[string]Blob) blobRef {
+	blocks := make([]blobRef, 0, (len(history)+historyBlockSize-1)/historyBlockSize)
+	for start := 0; start < len(history); start += historyBlockSize {
+		raw, _ := json.Marshal(history[start:min(start+historyBlockSize, len(history))])
+		blocks = append(blocks, storeJSONBlob(raw, "json", blobs))
+	}
+	raw, _ := json.Marshal(blocks)
+	return storeJSONBlob(raw, historyEncoding, blobs)
+}
+
+func storeJSONBlob(raw []byte, encoding string, blobs map[string]Blob) blobRef {
+	blob := newBlob(raw, "application/json")
+	blobs[blob.Hash] = blob
+	return blobRef{Blob: blob.Hash, Encoding: encoding, Size: len(raw), MediaType: blob.MediaType}
+}
+
 func compactValue(v any, depth int, blobs map[string]Blob) any {
 	switch x := v.(type) {
 	case string:
@@ -143,9 +190,7 @@ func maybeExternalize(v any, depth int, blobs map[string]Blob) any {
 	if len(raw) < subtreeThreshold {
 		return v
 	}
-	b := newBlob(raw, "application/json")
-	blobs[b.Hash] = b
-	return blobRef{Blob: b.Hash, Encoding: "json", Size: len(raw), MediaType: b.MediaType}
+	return storeJSONBlob(raw, "json", blobs)
 }
 func expandValue(v any, load func(string) ([]byte, error)) (any, error) {
 	switch x := v.(type) {
@@ -173,6 +218,8 @@ func expandValue(v any, load func(string) ([]byte, error)) (any, error) {
 			case "data-url":
 				media, _ := x["media_type"].(string)
 				return "data:" + media + ";base64," + base64.StdEncoding.EncodeToString(raw), nil
+			case historyEncoding:
+				return expandHistoryBlocks(raw, load)
 			case "json":
 				var nested any
 				if e = json.Unmarshal(raw, &nested); e != nil {
@@ -194,6 +241,41 @@ func expandValue(v any, load func(string) ([]byte, error)) (any, error) {
 	default:
 		return v, nil
 	}
+}
+
+func expandHistoryBlocks(raw []byte, load func(string) ([]byte, error)) ([]any, error) {
+	var blocks []blobRef
+	if err := json.Unmarshal(raw, &blocks); err != nil {
+		return nil, err
+	}
+	if len(blocks) == 0 {
+		return nil, fmt.Errorf("empty history block manifest")
+	}
+	var history []any
+	for i, block := range blocks {
+		if block.Encoding != "json" || block.Blob == "" {
+			return nil, fmt.Errorf("invalid history block reference")
+		}
+		data, err := load(block.Blob)
+		if err != nil {
+			return nil, err
+		}
+		var items []any
+		if err = json.Unmarshal(data, &items); err != nil {
+			return nil, err
+		}
+		if len(items) == 0 || len(items) > historyBlockSize || (i < len(blocks)-1 && len(items) != historyBlockSize) {
+			return nil, fmt.Errorf("invalid history block length")
+		}
+		for _, item := range items {
+			expanded, err := expandValue(item, load)
+			if err != nil {
+				return nil, err
+			}
+			history = append(history, expanded)
+		}
+	}
+	return history, nil
 }
 func newBlob(raw []byte, media string) Blob {
 	sum := sha256.Sum256(raw)

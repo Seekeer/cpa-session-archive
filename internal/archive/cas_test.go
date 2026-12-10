@@ -99,8 +99,8 @@ func TestCompactRetainsAdjacentChatCompletionChunks(t *testing.T) {
 }
 
 func TestNestedBlobRefsFindsManifestChildrenOnly(t *testing.T) {
-	refs := nestedBlobRefs([]byte(`{"input":[{"$cpa_blob":"sha256:child","encoding":"utf8"}],"ordinary":"sha256:not-a-ref"}`))
-	if len(refs) != 1 || refs[0] != "sha256:child" {
+	refs, jsonRefs, ok := payloadBlobReferences([]byte(`{"input":[{"$cpa_blob":"sha256:child","encoding":"utf8"}],"ordinary":"sha256:not-a-ref"}`))
+	if !ok || len(jsonRefs) != 0 || len(refs) != 1 || refs[0] != "sha256:child" {
 		t.Fatalf("refs=%v", refs)
 	}
 }

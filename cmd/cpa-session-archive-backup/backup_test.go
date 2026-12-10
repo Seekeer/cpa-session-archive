@@ -15,8 +15,39 @@ import (
 	"testing"
 	"time"
 
+	"cpa-session-archive/internal/archive"
 	_ "github.com/mattn/go-sqlite3"
 )
+
+func TestRepackHistoryFlagRejectsBrokenReferencesWithoutPublishing(t *testing.T) {
+	dir := t.TempDir()
+	source, destination := filepath.Join(dir, "source.sqlite"), filepath.Join(dir, "new.sqlite")
+	store, err := archive.OpenStore(source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.DB.Close()
+	now := time.Now().UTC()
+	if err = store.PutRecordOnce(archive.Record{RequestID: "req", SessionID: "session", StartedAt: now, CompletedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.DB.Exec(`UPDATE records SET original_ref='missing' WHERE request_id='req'`); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--source", source, "--destination", destination, "--repack-history"}, &stdout, &stderr); code != 1 || stdout.Len() != 0 ||
+		strings.TrimSpace(stderr.String()) != errHistoryRepack.Error() {
+		t.Fatalf("unexpected repack failure: code=%d stdout=%s stderr=%s", code, &stdout, &stderr)
+	}
+	if _, err = os.Stat(destination); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed repack published a backup: %v", err)
+	}
+	var ref string
+	if err = store.DB.QueryRow(`SELECT original_ref FROM records WHERE request_id='req'`).Scan(&ref); err != nil || ref != "missing" {
+		t.Fatalf("failed repack modified the source: %v", err)
+	}
+}
 
 func TestCreateOnlineBackupIncludesLiveWALAndSafeSummary(t *testing.T) {
 	directory := t.TempDir()

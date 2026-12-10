@@ -523,38 +523,99 @@ func (s *Store) refreshSessionExportDigest(ctx context.Context, sessionID string
 	return err
 }
 
-func exportStableSessionJSONL(ctx context.Context, q queryContext, sessionID string, destination io.Writer) error {
-	rows, err := q.QueryContext(ctx, `SELECT request_id FROM records WHERE session_id=? ORDER BY request_id COLLATE BINARY ASC`, sessionID)
+func exportStableSessionJSONL(ctx context.Context, tx *sql.Tx, sessionID string, destination io.Writer) error {
+	// Keep legacy inline bodies out of the session-wide sort. Use their
+	// compressed lengths to bound the number of bodies fetched together.
+	rows, err := tx.QueryContext(ctx, `SELECT request_id,COALESCE(length(original_request_gz),0)+
+		COALESCE(length(response_gz),0)+COALESCE(length(CAST(metadata_json AS BLOB)),0)+
+		COALESCE(length(CAST(facets_json AS BLOB)),0)
+		FROM records WHERE session_id=? ORDER BY request_id COLLATE BINARY ASC`, sessionID)
 	if err != nil {
 		return err
 	}
-	var requestIDs []string
-	for rows.Next() {
-		var requestID string
-		if err = rows.Scan(&requestID); err != nil {
-			rows.Close()
-			return err
-		}
-		requestIDs = append(requestIDs, requestID)
-	}
-	if err = rows.Close(); err != nil {
-		return err
-	}
+	defer rows.Close()
 	encoder := json.NewEncoder(destination)
 	encoder.SetEscapeHTML(false)
-	for _, requestID := range requestIDs {
-		if err = ctx.Err(); err != nil {
+	ids := make([]string, 0, archiveExportBatchSize)
+	batchBytes := 0
+	for rows.Next() {
+		var id string
+		var bodyBytes int
+		if err = rows.Scan(&id, &bodyBytes); err != nil {
 			return err
 		}
-		record, loadErr := (&Store{}).requestWithQuery(ctx, q, requestID)
-		if loadErr != nil {
-			return loadErr
+		ids = append(ids, id)
+		batchBytes += bodyBytes + len(id)
+		if len(ids) == archiveExportBatchSize || archiveExportBatchShouldStop(batchBytes) {
+			if err = encodeStableExportBatch(ctx, tx, encoder, ids); err != nil {
+				return err
+			}
+			ids, batchBytes = ids[:0], 0
 		}
-		if err = encoder.Encode(stableTrainingRecord(record)); err != nil {
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	return encodeStableExportBatch(ctx, tx, encoder, ids)
+}
+
+func encodeStableExportBatch(ctx context.Context, tx *sql.Tx, encoder *json.Encoder, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	batch, err := readStableExportBatch(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	cache := archivePayloadCache{values: map[string][]byte{}}
+	if err := prefetchArchivePayloads(ctx, tx, batch, &cache); err != nil {
+		return err
+	}
+	for _, item := range batch {
+		if err := item.loadTrainingPayloads(ctx, tx, &cache); err != nil {
+			return err
+		}
+		// Stable exports have historically checked the stored upstream CAS
+		// payload even though the wire format only includes request and response.
+		if item.ur != "" {
+			if _, err := loadPayloadWithCache(ctx, tx, item.ur, &cache); err != nil {
+				return err
+			}
+		}
+		if err := encoder.Encode(stableTrainingRecord(item.record)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func readStableExportBatch(ctx context.Context, tx *sql.Tx, ids []string) ([]archiveExportRow, error) {
+	placeholders, args := blobQueryArgs(ids)
+	rows, err := tx.QueryContext(ctx, `SELECT session_id,request_id,COALESCE(key_id,''),
+		COALESCE(principal_id,''),COALESCE(credential_hash,''),COALESCE(requested_model,''),
+		COALESCE(model,''),COALESCE(outcome,''),status_code,started_at,completed_at,
+		COALESCE(original_ref,''),COALESCE(upstream_ref,''),COALESCE(response_ref,''),
+		COALESCE(metadata_json,''),COALESCE(facets_json,''),original_request_gz,response_gz
+		FROM records WHERE request_id IN (`+placeholders+`) ORDER BY request_id COLLATE BINARY ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	batch := make([]archiveExportRow, 0, len(ids))
+	for rows.Next() {
+		var item archiveExportRow
+		var completed string
+		r := &item.record
+		if err = rows.Scan(&r.SessionID, &r.RequestID, &r.KeyID, &r.PrincipalID, &r.CredentialHash,
+			&r.RequestedModel, &r.Model, &r.Outcome, &r.StatusCode, &item.started, &completed,
+			&item.or, &item.ur, &item.rr, &item.metadata, &item.facets, &item.oldO, &item.oldR); err != nil {
+			return nil, err
+		}
+		r.StartedAt, _ = time.Parse(time.RFC3339Nano, item.started)
+		r.CompletedAt, _ = time.Parse(time.RFC3339Nano, completed)
+		batch = append(batch, item)
+	}
+	return batch, rows.Err()
 }
 
 func stableTrainingRecord(record Record) map[string]any {

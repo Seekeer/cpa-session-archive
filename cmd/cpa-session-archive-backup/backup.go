@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"cpa-session-archive/internal/archive"
 	"github.com/mattn/go-sqlite3"
 )
 
@@ -30,6 +31,7 @@ var (
 	errBackupTimeout      = errors.New("online backup timed out")
 	errIntegrityCheck     = errors.New("backup integrity check failed")
 	errBackupVerification = errors.New("backup verification failed")
+	errHistoryRepack      = errors.New("backup history repack failed")
 )
 
 type backupOptions struct {
@@ -38,15 +40,17 @@ type backupOptions struct {
 	Timeout       time.Duration
 	RetryInterval time.Duration
 	PagesPerStep  int
+	RepackHistory bool
 }
 
 type backupResult struct {
-	SchemaVersion     int    `json:"schema_version"`
-	Records           int64  `json:"records"`
-	Sessions          int64  `json:"sessions"`
-	SourceIngestFence int64  `json:"source_ingest_fence"`
-	ContentSHA256     string `json:"content_sha256"`
-	SizeBytes         int64  `json:"size_bytes"`
+	SchemaVersion     int                          `json:"schema_version"`
+	Records           int64                        `json:"records"`
+	Sessions          int64                        `json:"sessions"`
+	SourceIngestFence int64                        `json:"source_ingest_fence"`
+	ContentSHA256     string                       `json:"content_sha256"`
+	SizeBytes         int64                        `json:"size_bytes"`
+	HistoryRepack     *archive.HistoryRepackResult `json:"history_repack,omitempty"`
 }
 
 func createOnlineBackup(ctx context.Context, options backupOptions) (result backupResult, err error) {
@@ -96,6 +100,17 @@ func createOnlineBackup(ctx context.Context, options backupOptions) (result back
 		return backupResult{}, errBackupFailed
 	}
 
+	var repack *archive.HistoryRepackResult
+	if options.RepackHistory {
+		stats, repackErr := repackBackupHistory(backupContext, temporaryPath)
+		if repackErr != nil {
+			if backupContext.Err() != nil {
+				return backupResult{}, errBackupTimeout
+			}
+			return backupResult{}, errHistoryRepack
+		}
+		repack = &stats
+	}
 	result, err = inspectBackup(backupContext, temporaryPath)
 	if err != nil {
 		if errors.Is(err, errIntegrityCheck) {
@@ -103,6 +118,7 @@ func createOnlineBackup(ctx context.Context, options backupOptions) (result back
 		}
 		return backupResult{}, errBackupVerification
 	}
+	result.HistoryRepack = repack
 	if err = syncFile(temporaryPath); err != nil {
 		return backupResult{}, errBackupVerification
 	}
@@ -131,6 +147,20 @@ func createOnlineBackup(ctx context.Context, options backupOptions) (result back
 		return backupResult{}, errBackupVerification
 	}
 	return result, nil
+}
+
+func repackBackupHistory(ctx context.Context, path string) (archive.HistoryRepackResult, error) {
+	dsn, err := sqliteFileDSN(path, "rw")
+	if err != nil {
+		return archive.HistoryRepackResult{}, err
+	}
+	db, err := sql.Open("sqlite3", dsn)
+	if err != nil {
+		return archive.HistoryRepackResult{}, err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	return archive.RepackHistoryCopy(ctx, db)
 }
 
 func validateOptions(options backupOptions) error {
@@ -393,6 +423,8 @@ func publicFailure(err error) string {
 		return errIntegrityCheck.Error()
 	case errors.Is(err, errBackupVerification):
 		return errBackupVerification.Error()
+	case errors.Is(err, errHistoryRepack):
+		return errHistoryRepack.Error()
 	default:
 		return fmt.Sprint(errBackupFailed)
 	}

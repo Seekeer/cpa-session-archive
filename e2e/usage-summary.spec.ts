@@ -154,6 +154,30 @@ test("the hourly chart and table follow the selected period and key", async ({ p
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test("the week and month presets load the full hourly range", async ({ page }) => {
+  const panel = page.locator("#usagePanel");
+  const period = panel.locator("#usagePeriod");
+  const bars = panel.locator("#usagePlot button");
+  await expect(bars).toHaveCount(24);
+  await panel.locator("#usageKeyFilter").selectOption("ab".repeat(32));
+
+  for (const [hours, firstHour] of [
+    [168, "2026-11-23 14:00"],
+    [720, "2026-10-31 14:00"],
+  ] as const) {
+    const request = page.waitForRequest((req) => {
+      const { pathname, searchParams } = new URL(req.url());
+      return pathname.endsWith("/usage/hourly") && searchParams.get("hours") === String(hours);
+    });
+    await period.selectOption(String(hours));
+    expect(new URL((await request).url()).searchParams.get("end")).toBe("2026-11-30T11:00:00.000Z");
+    await expect(bars).toHaveCount(hours);
+    await expect(panel.locator("#usageChartFirst")).toHaveText(firstHour);
+    await expect(panel.locator("#usageChartLast")).toHaveText("2026-11-30 13:00");
+    await expect(panel.locator("#usageKeyFilter")).toHaveValue("ab".repeat(32));
+  }
+});
+
 test("a key with no usage in a shorter period stays selected", async ({ page }) => {
   const panel = page.locator("#usagePanel");
   const filter = panel.locator("#usageKeyFilter");

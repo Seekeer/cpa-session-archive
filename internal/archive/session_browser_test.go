@@ -3,6 +3,7 @@ package archive
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -225,5 +226,42 @@ func TestSessionBrowserPeriodAndClientKeyBeforeLimit(t *testing.T) {
 	filters["started_after"] = "invalid"
 	if _, err := store.SessionsFiltered(context.Background(), 10, filters); err == nil {
 		t.Fatal("invalid timestamp accepted")
+	}
+}
+
+// Filtering must stay on the narrow index, even when a key has no records.
+// Reading the payload-bearing records table for every session exceeds the
+// management proxy timeout on multi-gigabyte archives.
+func TestArchiveKeyFilterUsesCoveringRecordIndex(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "archive.sqlite"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.DB.Close()
+	filters := map[string]string{"client_key": "missing-key", "started_after": "2026-01-01T00:00:00Z"}
+	conditions, args, err := archiveRequestConditions(filters, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args = append([]any{"session"}, args...)
+	rows, err := store.DB.Query("EXPLAIN QUERY PLAN SELECT 1 FROM records r INDEXED BY idx_records_archive_filters WHERE r.session_id=? AND "+strings.Join(conditions, " AND "), args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	covered := false
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		covered = covered || strings.Contains(detail, "COVERING INDEX idx_records_archive_filters")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !covered {
+		t.Fatal("archive key filter must use the covering record index")
 	}
 }

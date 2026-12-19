@@ -138,6 +138,7 @@ test("hourly usage remains available when the session query stalls and fails", a
   try {
     await page.goto(panelPath);
     const archive = page.frameLocator("#archive");
+    await archive.locator("#usageLink").click();
     await expect(archive.locator("#usagePanel")).toBeVisible();
     await expect(archive.locator("#usageRows tr")).toHaveCount(3);
     releaseSessions();

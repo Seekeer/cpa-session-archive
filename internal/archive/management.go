@@ -46,7 +46,7 @@ type managementResponse struct {
 
 func (p *Plugin) managementRegistration() map[string]any {
 	base := "/plugins/" + pluginID
-	return map[string]any{"Routes": []map[string]string{{"Method": "GET", "Path": base + "/stats"}, {"Method": "GET", "Path": base + "/facets"}, {"Method": "GET", "Path": base + "/sessions"}, {"Method": "GET", "Path": base + "/turns"}, {"Method": "GET", "Path": base + "/turn-text"}, {"Method": "GET", "Path": base + "/requests"}, {"Method": "GET", "Path": base + "/request-context"}, {"Method": "GET", "Path": base + "/request-view"}, {"Method": "GET", "Path": base + "/export"}, {"Method": "GET", "Path": base + "/identity-mappings"}, {"Method": "PUT", "Path": base + "/identity-mappings"}, {"Method": "GET", "Path": base + "/usage/hourly"}}, "Resources": []map[string]string{{"Path": "/index.html", "Menu": "Архив сессий", "Description": "Browse archived projects, sessions and training data."}}}
+	return map[string]any{"Routes": []map[string]string{{"Method": "GET", "Path": base + "/stats"}, {"Method": "GET", "Path": base + "/facets"}, {"Method": "GET", "Path": base + "/sessions"}, {"Method": "GET", "Path": base + "/turns"}, {"Method": "GET", "Path": base + "/turn-text"}, {"Method": "GET", "Path": base + "/requests"}, {"Method": "GET", "Path": base + "/request-context"}, {"Method": "GET", "Path": base + "/request-view"}, {"Method": "GET", "Path": base + "/export"}, {"Method": "GET", "Path": base + "/identity-mappings"}, {"Method": "PUT", "Path": base + "/identity-mappings"}, {"Method": "GET", "Path": base + "/usage/hourly"}}, "Resources": []map[string]string{{"Path": "/index.html", "Menu": "Архив сессий", "Description": "Browse archived projects, sessions and training data."}, {"Path": "/usage.html", "Menu": "Расход токенов", "Description": "Hourly token usage by API key."}}}
 }
 func (p *Plugin) handleManagement(raw []byte) ([]byte, error) {
 	var r managementRequest
@@ -58,7 +58,7 @@ func (p *Plugin) handleManagement(raw []byte) ([]byte, error) {
 	if r.Method == http.MethodGet && strings.HasPrefix(path, resource) {
 		status := http.StatusNotFound
 		body := []byte("not found")
-		if strings.TrimPrefix(path, resource) == "/index.html" {
+		if name := strings.TrimPrefix(path, resource); name == "/index.html" || name == "/usage.html" {
 			status = http.StatusOK
 			body = managementPage(time.Now())
 		}

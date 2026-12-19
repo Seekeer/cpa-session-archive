@@ -525,10 +525,54 @@ func (s *Store) Sessions(ctx context.Context, limit int) ([]SessionSummary, erro
 	return out, rows.Err()
 }
 
+// archiveRequestConditions selects matching requests before pagination.
+func archiveRequestConditions(filters map[string]string, alias string) ([]string, []any, error) {
+	where := []string{}
+	args := []any{}
+	for _, name := range []string{"started_after", "started_before", "client_key"} {
+		value := filters[name]
+		if value == "" {
+			continue
+		}
+		switch name {
+		case "started_after", "started_before":
+			parsed, err := time.Parse(time.RFC3339Nano, value)
+			if err != nil {
+				return nil, nil, err
+			}
+			op := ">="
+			if name == "started_before" {
+				op = "<"
+			}
+			where = append(where, "julianday({record}.started_at) "+op+" julianday(?)")
+			args = append(args, parsed.UTC().Format(time.RFC3339Nano))
+		case "client_key":
+			where = append(where, `(lower(replace(COALESCE(NULLIF({record}.credential_hash,''),{record}.key_id,''),'sha256:','')) = lower(replace(?,'sha256:','')) OR EXISTS (SELECT 1 FROM record_facets k WHERE k.request_id={record}.request_id AND k.name IN ('key.id','credential.hash','caller.scope') AND lower(replace(k.value,'sha256:',''))=lower(replace(?,'sha256:',''))))`)
+			args = append(args, value, value)
+		}
+	}
+
+	for i := range where {
+		where[i] = strings.ReplaceAll(where[i], "{record}.", alias+".")
+	}
+	return where, args, nil
+}
+
 func (s *Store) SessionsFiltered(ctx context.Context, limit int, filters map[string]string) ([]SessionSummary, error) {
 	where := []string{}
 	args := []any{}
+	recordWhere, requestArgs, err := archiveRequestConditions(filters, "r")
+	if err != nil {
+		return nil, err
+	}
+	if len(recordWhere) > 0 {
+		where = append(where, "EXISTS (SELECT 1 FROM records r WHERE r.session_id=s.session_id AND "+strings.Join(recordWhere, " AND ")+")")
+		args = append(args, requestArgs...)
+	}
 	for name, value := range filters {
+		if name == "started_after" || name == "started_before" || name == "client_key" {
+			continue
+		}
 		where = append(where, `EXISTS (SELECT 1 FROM session_facets f WHERE f.session_id=s.session_id AND f.name=? AND f.value=?)`)
 		args = append(args, name, value)
 	}
@@ -591,7 +635,16 @@ func (s *Store) SessionMetadataRange(ctx context.Context, id string, limit, offs
 	out := SessionPage{Records: []Record{}, Limit: limit, Offset: offset}
 	where := []string{"session_id=?"}
 	args := []any{id}
+	requestWhere, requestArgs, err := archiveRequestConditions(filters, "records")
+	if err != nil {
+		return out, err
+	}
+	where = append(where, requestWhere...)
+	args = append(args, requestArgs...)
 	for name, value := range filters {
+		if name == "started_after" || name == "started_before" || name == "client_key" {
+			continue
+		}
 		where = append(where, `EXISTS (SELECT 1 FROM record_facets f WHERE f.request_id=records.request_id AND f.name=? AND f.value=?)`)
 		args = append(args, name, value)
 	}

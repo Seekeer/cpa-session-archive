@@ -153,7 +153,8 @@ const server = http.createServer((request, response) => {
   if (
     url.pathname === "/" ||
     url.pathname === "/management.html" ||
-    url.pathname === "/v0/resource/plugins/cpa-session-archive/index.html"
+    url.pathname === "/v0/resource/plugins/cpa-session-archive/index.html" ||
+    url.pathname === "/v0/resource/plugins/cpa-session-archive/usage.html"
   ) {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return response.end(page);
@@ -236,6 +237,9 @@ const server = http.createServer((request, response) => {
     ]);
   }
   if (url.pathname === prefix + "/sessions") {
+    if (url.searchParams.get("metadata_only") === "true") {
+      return json(response, { records: [requestRecord], total: 1, limit: 20, offset: 0 });
+    }
     return json(response, [
       {
         session_id: sessionID,

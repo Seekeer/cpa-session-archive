@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
       apiBase: "http://127.0.0.1:4173", managementKey: "mock-management-key"
     } }));
   });
-  await page.goto("/#/sessions");
+  await page.goto("/#/usage");
 });
 
 test("API key summary is visible and filtering updates rows and totals", async ({ page }) => {

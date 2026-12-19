@@ -172,3 +172,58 @@ func TestBackfillSessionProjection(t *testing.T) {
 		t.Fatalf("sessions=%+v err=%v", sessions, err)
 	}
 }
+
+func TestSessionBrowserPeriodAndClientKeyBeforeLimit(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "archive.sqlite"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.DB.Close()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	records := []Record{
+		{RequestID: "match", SessionID: "match", KeyID: "sha256:key-a", StartedAt: now.Add(-time.Hour), CompletedAt: now},
+		{RequestID: "new-other-key", SessionID: "other", KeyID: "key-b", StartedAt: now, CompletedAt: now},
+		{RequestID: "old-key", SessionID: "mixed", KeyID: "key-a", StartedAt: now.Add(-48 * time.Hour), CompletedAt: now},
+		{RequestID: "recent-other-key", SessionID: "mixed", KeyID: "key-b", StartedAt: now, CompletedAt: now},
+		{RequestID: "at-end", SessionID: "end", KeyID: "key-a", StartedAt: now.Add(time.Hour), CompletedAt: now},
+	}
+	if err := store.PutBatch(records); err != nil {
+		t.Fatal(err)
+	}
+	filters := map[string]string{
+		"client_key":     "key-a",
+		"started_after":  now.Add(-24 * time.Hour).Format(time.RFC3339),
+		"started_before": now.Add(time.Hour).Format(time.RFC3339),
+	}
+	sessions, err := store.SessionsFiltered(context.Background(), 1, filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 || sessions[0].SessionID != "match" {
+		t.Fatalf("sessions=%+v", sessions)
+	}
+	filters["started_after"] = now.Add(-time.Hour).Format(time.RFC3339)
+	sessions, err = store.SessionsFiltered(context.Background(), 10, filters)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("inclusive start: sessions=%+v err=%v", sessions, err)
+	}
+	page, err := store.SessionMetadataRange(context.Background(), "mixed", 10, 0, "asc", filters)
+	if err != nil || page.Total != 0 {
+		t.Fatalf("mixed key/time leaked: page=%+v err=%v", page, err)
+	}
+	page, err = store.SessionMetadataRange(context.Background(), "match", 1, 0, "asc", filters)
+	if err != nil || page.Total != 1 || len(page.Records) != 1 || page.Records[0].RequestID != "match" {
+		t.Fatalf("matching request: page=%+v err=%v", page, err)
+	}
+	if err := store.PutBatch([]Record{{RequestID: "scope", SessionID: "scope", StartedAt: now, CompletedAt: now, Facets: map[string][]string{"caller.scope": {"sha256:key-a"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	page, err = store.SessionMetadataRange(context.Background(), "scope", 10, 0, "asc", filters)
+	if err != nil || page.Total != 1 {
+		t.Fatalf("historical caller scope: page=%+v err=%v", page, err)
+	}
+	filters["started_after"] = "invalid"
+	if _, err := store.SessionsFiltered(context.Background(), 10, filters); err == nil {
+		t.Fatal("invalid timestamp accepted")
+	}
+}

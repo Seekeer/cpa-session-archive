@@ -376,6 +376,20 @@
         grid-template-columns: minmax(260px, 330px) minmax(0, 1fr);
         min-height: 100vh;
       }
+      .cards[hidden] {
+        display: none;
+      }
+      .app-layout.usage-view {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .section-nav {
+        display: flex;
+        gap: 16px;
+        margin-bottom: 20px;
+      }
+      .section-nav a[aria-current="page"] {
+        font-weight: 700;
+      }
       .sidebar {
         border-right: 1px solid #dde2e8;
         background: #fff;
@@ -1129,8 +1143,12 @@
         </details>
       </aside>
       <main class="content">
+        <nav class="section-nav" aria-label="Archive" data-i18n-aria-label="title">
+          <a id="archiveLink" href="#/sessions" data-i18n="title"></a>
+          <a id="usageLink" href="#/usage" data-i18n="usageTitle"></a>
+        </nav>
         <header>
-          <h1 data-i18n="title">Архив сессий</h1>
+          <h1 id="pageTitle" data-i18n="title">Архив сессий</h1>
           <p class="muted" data-i18n="subtitle"></p>
           <p id="panelConnectionError" class="error" role="alert" hidden></p>
         </header>
@@ -1286,6 +1304,20 @@
           </div>
         </section>
         <section class="panel sessions-panel">
+          <div class="usage-toolbar">
+            <label class="usage-filter"><span data-i18n="usagePeriod"></span>
+              <select id="archivePeriod" onchange="loadSessions()">
+                <option value="" data-i18n="all"></option>
+                <option value="12" data-i18n="usage12Hours"></option>
+                <option value="24" data-i18n="usage24Hours"></option>
+                <option value="48" data-i18n="usage48Hours"></option>
+              </select>
+            </label>
+            <label class="usage-filter usage-filter-key"><span data-i18n="usageClientKey"></span>
+              <select id="archiveKeyFilter" onchange="loadSessions()"></select>
+            </label>
+          </div>
+          <p id="archiveError" class="error" role="alert" hidden></p>
           <div class="section-head">
             <h2 data-i18n="sessionsTitle"></h2>
             <div class="export-controls">
@@ -1908,6 +1940,7 @@
         });
         renderUsageRangeSummary();
         if (facets.length) renderFilters();
+        if (session) { renderArchiveKeys(); updateArchiveSection(); }
       }
 
       var usePanelConnection =
@@ -2438,12 +2471,14 @@
         if (connection !== session) return;
         facets = data;
         renderFilters();
+        renderArchiveKeys();
         filterFacetNames();
       }
       function startUsage() {
-        document.getElementById("usagePanel").hidden = false;
-        void loadKeyMetadata().catch(console.error);
-        void loadKeyCaptions();
+        updateArchiveSection();
+        renderArchiveKeys();
+        void loadKeyMetadata().then(renderArchiveKeys).catch(console.error);
+        void loadKeyCaptions().then(renderArchiveKeys);
         void loadTokenUsage();
       }
       async function start() {
@@ -2453,7 +2488,7 @@
         notice.hidden = true;
         try {
           // Read the first page before aggregating facets across the archive.
-          var sessions = loadSessions();
+          var sessions = loadSessions(true);
           startUsage();
           await sessions;
           if (connection !== session) return;
@@ -3087,20 +3122,75 @@
           : '<span class="muted">' + t("noFilters") + "</span>";
         document.getElementById("activeCount").textContent = active.length;
       }
-      async function loadSessions() {
+      function renderArchiveKeys() {
+        var keys = new Map();
+        Object.keys(clientKeys).concat(Object.keys(keyCaptions), Object.keys(keyAliases)).forEach(function (id) {
+          keys.set(normalizeKeyHash(id), id);
+        });
+        facets.forEach(function (facet) {
+          if (facet.name === "key.id" || facet.name === "credential.hash" || facet.name === "caller.scope")
+            keys.set(normalizeKeyHash(facet.value), facet.value);
+        });
+        var filter = document.getElementById("archiveKeyFilter");
+        var selected = filter.value;
+        filter.replaceChildren(new Option(t("usageAllKeys"), ""));
+        keys.forEach(function (value, id) {
+          filter.add(new Option(usageKeyLabel({ client_key_id: id }), id));
+        });
+        filter.value = selected;
+      }
+      function updateArchiveSection() {
+        var usage = (location.hash || "").split("/")[1] === "usage" ||
+          (!location.hash && location.pathname.endsWith("/usage.html"));
+        document.getElementById("usagePanel").hidden = !usage;
+        document.querySelector(".sessions-panel").hidden = usage;
+        document.querySelector(".sidebar").hidden = usage;
+        document.getElementById("cards").hidden = usage;
+        document.getElementById("listView").classList.toggle("usage-view", usage);
+        var title = document.getElementById("pageTitle");
+        title.dataset.i18n = usage ? "usageTitle" : "title";
+        title.textContent = t(title.dataset.i18n);
+        document.title = title.textContent;
+        ["archiveLink", "usageLink"].forEach(function (id) {
+          var link = document.getElementById(id);
+          if ((id === "usageLink") === usage) link.setAttribute("aria-current", "page");
+          else link.removeAttribute("aria-current");
+        });
+      }
+      var archiveSelection = new URLSearchParams();
+      async function loadSessions(initial) {
         var connection = session;
         var request = ++sessionListRequest;
         var q = new URLSearchParams();
+        var hours = Number(document.getElementById("archivePeriod").value);
+        if (hours) {
+          var end = Date.now();
+          q.set("started_after", new Date(end - hours * 3600000).toISOString());
+          q.set("started_before", new Date(end).toISOString());
+        }
+        var key = document.getElementById("archiveKeyFilter").value;
+        if (key) q.set("client_key", key);
         document.querySelectorAll("[data-facet]").forEach(function (node) {
           if (node.value) q.set(node.dataset.facet, node.value);
         });
+        archiveSelection = new URLSearchParams(q);
         q.set("limit", document.getElementById("limit").value || 100);
-        var rows = await api(
-          "/sessions?" + q,
-          t("loadingSessions"),
-          sqlTemplates.sessions,
-        );
+        var error = document.getElementById("archiveError");
+        error.hidden = true;
+        var rows;
+        try {
+          rows = await api("/sessions?" + q);
+        } catch (e) {
+          if (connection !== session || request !== sessionListRequest) return;
+          if (initial) throw e;
+          error.textContent = t("loadingSessions") + ": " + (e.message || e);
+          error.hidden = false;
+          document.getElementById("rows").replaceChildren();
+          document.getElementById("resultCount").textContent = "";
+          return;
+        }
         if (connection !== session || request !== sessionListRequest) return;
+        sessionsByID = {};
         rows.forEach(function (row) {
           sessionsByID[row.session_id] = row;
         });
@@ -3157,6 +3247,8 @@
         updateActiveFilters();
       }
       function resetFilters() {
+        document.getElementById("archivePeriod").value = "";
+        document.getElementById("archiveKeyFilter").value = "";
         document.querySelectorAll("[data-facet]").forEach(function (x) {
           x.value = "";
         });
@@ -3202,20 +3294,21 @@
         detailPage = Math.max(1, pageNumber || detailPage || 1);
         var baseOffset = (detailPage - 1) * detailPageSize;
         var order = document.getElementById("sessionOrder").value || "desc";
+        var matchingRequests = archiveSelection.has("client_key") || archiveSelection.has("started_after");
         var page = await api(
-          "/turns?session_id=" +
+          (matchingRequests ? "/sessions?id=" : "/turns?session_id=") +
             encodeURIComponent(detailSessionID) +
             "&limit=" +
             detailPageSize +
             "&offset=" +
             baseOffset +
             "&order=" +
-            order,
+            order + (matchingRequests ? "&metadata_only=true&" + archiveSelection : ""),
           t("loadingTurns"),
           sqlTemplates.session,
         );
         detailTotal = page.total;
-        detailRecords = page.turns || [];
+        detailRecords = matchingRequests ? (page.records || []) : (page.turns || []);
         if (detailRecords[0]) {
           var first = detailRecords[0];
           var selected = sessionsByID[detailSessionID] || {};
@@ -3230,13 +3323,15 @@
             " · " +
             detailTotal +
             " " +
-            t("turnsLabel") +
+            t(matchingRequests ? "records" : "turnsLabel") +
             " · " +
-            localTime(first.last_at);
+            localTime(first.last_at || first.started_at);
         }
         document.getElementById("detail").innerHTML = detailRecords
           .map(function (record, index) {
-            return renderTurnSummary(record, baseOffset + index + 1);
+            return matchingRequests
+              ? renderRequestSummary(record, baseOffset + index + 1)
+              : renderTurnSummary(record, baseOffset + index + 1);
           })
           .join("");
         var pages = Math.max(1, Math.ceil(detailTotal / detailPageSize));
@@ -4564,12 +4659,13 @@
       }
       async function route() {
         if (!session || !document.getElementById("login").hidden) return;
-        var path = (location.hash || "#/sessions")
+        var path = (location.hash || (location.pathname.endsWith("/usage.html") ? "#/usage" : "#/sessions"))
           .replace(/^#\/?/, "")
           .split("/")
           .filter(Boolean)
           .map(decodeURIComponent);
-        if (path[0] !== "sessions") {
+        updateArchiveSection();
+        if (path[0] !== "sessions" && path[0] !== "usage") {
           location.hash = "#/sessions";
           return;
         }
@@ -4704,6 +4800,7 @@
         document.getElementById("login").hidden = false;
       }
       window.addEventListener("hashchange", function () {
+        updateArchiveSection();
         route().catch(function (e) {
           console.error(e);
           hideLoading();

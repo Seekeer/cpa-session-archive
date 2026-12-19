@@ -250,6 +250,7 @@ func TestArchiveKeyFilterUsesCoveringRecordIndex(t *testing.T) {
 	}
 	defer rows.Close()
 	covered := false
+	lookupIndexes := map[string]bool{"idx_records_archive_client_key": false, "idx_record_facets_archive_client_key": false}
 	for rows.Next() {
 		var id, parent, unused int
 		var detail string
@@ -257,11 +258,21 @@ func TestArchiveKeyFilterUsesCoveringRecordIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 		covered = covered || strings.Contains(detail, "COVERING INDEX idx_records_archive_filters")
+		for name := range lookupIndexes {
+			if strings.Contains(detail, "SEARCH") && strings.Contains(detail, name) {
+				lookupIndexes[name] = true
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
 	if !covered {
 		t.Fatal("archive key filter must use the covering record index")
+	}
+	for name, searched := range lookupIndexes {
+		if !searched {
+			t.Fatalf("missing indexed key lookup: %s", name)
+		}
 	}
 }

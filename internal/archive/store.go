@@ -139,7 +139,9 @@ func OpenStore(path string, storeUpstream bool) (*Store, error) {
 	CREATE INDEX IF NOT EXISTS idx_credential_principals_principal ON credential_principals(principal_id);
 	CREATE INDEX IF NOT EXISTS idx_records_principal_time ON records(principal_id,started_at);
 	CREATE INDEX IF NOT EXISTS idx_records_credential_time ON records(credential_hash,started_at);
-	CREATE INDEX IF NOT EXISTS idx_records_archive_filters ON records(session_id,started_at,credential_hash,key_id,request_id)`); e != nil {
+	CREATE INDEX IF NOT EXISTS idx_records_archive_filters ON records(session_id,started_at,credential_hash,key_id,request_id);
+	CREATE INDEX IF NOT EXISTS idx_records_archive_client_key ON records(lower(replace(COALESCE(NULLIF(credential_hash,''),key_id,''),'sha256:','')),request_id);
+	CREATE INDEX IF NOT EXISTS idx_record_facets_archive_client_key ON record_facets(lower(replace(value,'sha256:','')),request_id) WHERE name IN ('key.id','credential.hash','caller.scope')`); e != nil {
 		return nil, e
 	}
 	if _, e = db.Exec(`CREATE TABLE IF NOT EXISTS turn_records(
@@ -548,7 +550,15 @@ func archiveRequestConditions(filters map[string]string, alias string) ([]string
 			where = append(where, "julianday({record}.started_at) "+op+" julianday(?)")
 			args = append(args, parsed.UTC().Format(time.RFC3339Nano))
 		case "client_key":
-			where = append(where, `(lower(replace(COALESCE(NULLIF({record}.credential_hash,''),{record}.key_id,''),'sha256:','')) = lower(replace(?,'sha256:','')) OR EXISTS (SELECT 1 FROM record_facets k WHERE k.request_id={record}.request_id AND k.name IN ('key.id','credential.hash','caller.scope') AND lower(replace(k.value,'sha256:',''))=lower(replace(?,'sha256:',''))))`)
+			// Resolve matching request IDs once using key-only indexes. A
+			// correlated facet lookup for every record times out on cold archives.
+			where = append(where, `{record}.request_id IN (
+				SELECT request_id FROM records INDEXED BY idx_records_archive_client_key
+				WHERE lower(replace(COALESCE(NULLIF(credential_hash,''),key_id,''),'sha256:',''))=lower(replace(?,'sha256:',''))
+				UNION
+				SELECT request_id FROM record_facets INDEXED BY idx_record_facets_archive_client_key
+				WHERE name IN ('key.id','credential.hash','caller.scope') AND lower(replace(value,'sha256:',''))=lower(replace(?,'sha256:',''))
+			)`)
 			args = append(args, value, value)
 		}
 	}
